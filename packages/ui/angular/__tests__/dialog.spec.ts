@@ -1147,11 +1147,11 @@ describe('подложка — спутник окна', () => {
 	 * скрытым, а подложку шаблон не рисует вовсе. Цель вернулась — окно снова
 	 * в ней, тем же узлом, и подложка перед ним.
 	 */
-	it('цели нет — ни окна, ни подложки в цели; цель вернулась — оба в ней', async () => {
+	it.each(['#so-test-missing', '#123'])('возврат окна с подложкой после %s', async (target) => {
 		const fixture = await render(Page, (page) => page.shown.set(true))
 		const root = panel()
 
-		fixture.componentInstance.target.set('#so-test-missing')
+		fixture.componentInstance.target.set(target)
 		check()
 
 		expect(root.parentElement).toBe(place())

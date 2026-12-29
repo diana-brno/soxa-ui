@@ -293,8 +293,8 @@ describe('Frame · телепорт', () => {
 		expect(node.style.display).toBe('')
 	})
 
-	it('contained — без телепорта: узел на месте, якоря нет', () => {
-		const place = mount('<div is="so-frame" visible contained>Панель</div>')
+	it.each(['body', '#123'])('contained оставляет панель на месте при target=%s', (target) => {
+		const place = mount(`<div is="so-frame" visible contained target="${target}">Панель</div>`)
 
 		expect(frame().parentElement).toBe(place)
 		expect(frame().dataset.contained).toBe('true')
@@ -339,9 +339,9 @@ describe('Frame · телепорт', () => {
 	 * Цели нет — места у панели нет: корень стоит на месте скрытым. Сервера у
 	 * Web Components нет, и классы с наборами на нём остаются.
 	 */
-	it('цели нет — узел на месте, скрыт, без якоря; классы и наборы на нём', () => {
+	it.each(['#missing', '[bad', '#123', '['])('нет цели %s при монтировании', (target) => {
 		const place = mount(
-			'<div is="so-frame" visible target="#missing" class="app-panel">Панель</div>',
+			`<div is="so-frame" visible target="${target}" class="app-panel">Панель</div>`,
 		)
 		const node = frame()
 
@@ -354,19 +354,20 @@ describe('Frame · телепорт', () => {
 		expect(anchors(place)).toHaveLength(0)
 	})
 
-	it('цель пропала — узел на месте скрыт, цель вернулась — тот же узел в цели', async () => {
+	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', async (missing) => {
 		const first = addTarget('first')
 		const place = mount('<div is="so-frame" visible target="#first">Панель</div>')
 		const node = frame()
 
-		node.target = '#missing'
+		node.target = missing
 		await flush()
 
+		expect(first.children).toHaveLength(0)
 		expect(node.parentElement).toBe(place)
 		expect(node.style.display).toBe('none')
 		expect(anchors(place)).toHaveLength(0)
 
-		node.target = '#first'
+		node.target = 'body > section#first'
 		await flush()
 
 		expect(frame()).toBe(node)
@@ -374,6 +375,7 @@ describe('Frame · телепорт', () => {
 		expect(node.style.display).toBe('')
 		expect(node.textContent).toBe('Панель')
 		expect(anchors(place)).toHaveLength(1)
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
 	})
 })
 

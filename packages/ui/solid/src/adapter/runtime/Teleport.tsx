@@ -6,6 +6,7 @@
 
 import { Show, children, getOwner, runWithOwner, type ChildrenReturn, type JSX } from 'solid-js'
 import { Portal, isServer } from 'solid-js/web'
+import { resolveTargetElement } from '@soxa-ui/plugins'
 
 export type TTeleportProps = {
 	/** Селектор цели: `body`, `#layers`. */
@@ -13,12 +14,6 @@ export type TTeleportProps = {
 	/** Рисовать на месте, без портала. */
 	disabled?: boolean
 	children?: JSX.Element
-}
-
-function targetOf(selector: string | undefined): Element | null {
-	if (isServer || !selector) return null
-
-	return document.querySelector(selector)
 }
 
 export function Teleport(props: TTeleportProps): JSX.Element {
@@ -36,7 +31,7 @@ export function Teleport(props: TTeleportProps): JSX.Element {
 
 	return (
 		<Show when={!props.disabled} fallback={content()}>
-			<Show when={targetOf(props.to)}>
+			<Show when={isServer ? null : resolveTargetElement(document, props.to)}>
 				{(target) => <Portal mount={target()}>{content()}</Portal>}
 			</Show>
 		</Show>

@@ -150,8 +150,13 @@ describe('Frame · телепорт', () => {
 		expect(second.contains(node)).toBe(true)
 	})
 
-	it('contained — без телепорта: узел на месте, в контейнере компонента', () => {
-		const { container } = mount(Frame, { contained: true, visible: true, children: content })
+	it.each([undefined, '#123'])('contained оставляет панель на месте при target=%s', (target) => {
+		const { container } = mount(Frame, {
+			target,
+			contained: true,
+			visible: true,
+			children: content,
+		})
 
 		expect(container.contains(frame())).toBe(true)
 		expect(frame().dataset.contained).toBe('true')
@@ -245,10 +250,10 @@ describe('Frame · телепорт', () => {
 	 * Содержимое собирается, только когда его есть где нарисовать: без цели
 	 * компонент в панели не собирается.
 	 */
-	it('цели нет — ни узла, ни собранного содержимого', async () => {
+	it.each(['#missing', '[bad', '#123', '['])('нет цели %s при монтировании', async (target) => {
 		const { bundles, onBundleCreate } = bundleProbe()
 
-		mount(FrameLocale, { locale: ruRU, target: '#missing', onBundleCreate })
+		mount(FrameLocale, { locale: ruRU, target, onBundleCreate })
 		// Набор объявляется на микрозадаче после сборки
 		await Promise.resolve()
 
@@ -261,7 +266,7 @@ describe('Frame · телепорт', () => {
 	 * панель из документа, а вернувшаяся получает тот же узел — как при смене
 	 * цели.
 	 */
-	it('цель пропала — панели в документе нет, вернулась — тот же узел в цели', () => {
+	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
 		const first = section('first')
 		const props = reactiveProps<FrameProps>({
 			target: '#first',
@@ -274,18 +279,19 @@ describe('Frame · телепорт', () => {
 		const node = frame()
 		const input = field(node)
 
-		props.target = '#missing'
+		props.target = missing
 		flushSync()
 
 		expect(document.querySelector('.so-frame')).toBeNull()
 		expect(first.children).toHaveLength(0)
 
-		props.target = '#first'
+		props.target = 'body > section#first'
 		flushSync()
 
 		expect(frame()).toBe(node)
 		expect(first.contains(node)).toBe(true)
 		expect(field(node)).toBe(input)
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
 	})
 
 	it('размонтирование убирает узел из цели', () => {

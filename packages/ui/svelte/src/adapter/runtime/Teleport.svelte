@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getAllContexts, mount, unmount, untrack } from 'svelte'
+	import { resolveTargetElement } from '@soxa-ui/plugins'
 	// Keep the self-import distinct from the component name emitted by svelte-package.
 	import TeleportContent from './Teleport.svelte'
 	import type { TTeleportProps } from './types'
@@ -27,10 +28,6 @@
 		return wrapper
 	}
 
-	function targetOf(selector: string | undefined): Element | null {
-		return selector ? document.querySelector(selector) : null
-	}
-
 	/** Вынуть обёртку из `parent`, если она ещё там. */
 	function takeFrom(parent: Element): void {
 		if (wrapper && wrapper.parentNode === parent) wrapper.remove()
@@ -42,7 +39,11 @@
 
 		const { to, disabled } = props
 
-		if (phase === 'placed' ? !disabled : disabled || targetOf(to) !== null) {
+		if (
+			phase === 'placed'
+				? !disabled
+				: disabled || resolveTargetElement(document, to) !== null
+		) {
 			phase = 'wrapped'
 		}
 	})
@@ -51,7 +52,7 @@
 	$effect(() => {
 		if (phase !== 'wrapped' || props.disabled) return
 
-		const target = targetOf(props.to)
+		const target = resolveTargetElement(document, props.to)
 
 		if (!target) return
 

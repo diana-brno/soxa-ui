@@ -7,6 +7,7 @@
 import { useInsertionEffect, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { resolveTargetElement } from '@soxa-ui/plugins'
 
 const subscribe = () => () => {}
 const onClient = () => true
@@ -28,10 +29,6 @@ export type TTeleportProps = {
 
 /** Фаза — только растёт: нет → на месте → в обёртке. */
 type TPhase = 'none' | 'placed' | 'wrapped'
-
-function targetOf(selector: string | undefined): Element | null {
-	return selector ? document.querySelector(selector) : null
-}
 
 function advance(
 	phase: TPhase,
@@ -101,7 +98,7 @@ export function Teleport({ to, disabled = false, children }: TTeleportProps): Re
 	const client = useSyncExternalStore(subscribe, onClient, onServer)
 	const [wrapper] = useState(() => new TTeleportWrapper())
 	// С `disabled` цель не нужна: обёртку держит узел места
-	const target = client && !disabled ? targetOf(to) : null
+	const target = client && !disabled ? resolveTargetElement(document, to) : null
 	const [stored, setPhase] = useState(() => advance('none', client, disabled, target))
 	const phase = advance(stored, client, disabled, target)
 

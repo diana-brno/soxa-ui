@@ -1,5 +1,6 @@
 import type { IGuide, TGuideAnchor } from '@soxa-ui/core'
 import { TBasePlugin, type IPluginContext, type TPluginEvents } from '../../base'
+import { resolveTargetElement } from '../../utils'
 import { TElementPlugin } from '../element'
 import { TAnchorPlugin } from '../frame/anchor'
 import type { TAnchorRect } from '../frame/anchor/types'
@@ -124,11 +125,7 @@ export class TGuidePositionPlugin extends TBasePlugin<IGuide, TGuidePositionEven
 	private _findElement(reference: TElementAnchor): Element | null {
 		if (typeof reference === 'function') return reference()
 
-		try {
-			return this._root?.ownerDocument.querySelector(reference) ?? null
-		} catch {
-			return null
-		}
+		return this._root ? resolveTargetElement(this._root.ownerDocument, reference) : null
 	}
 
 	private _resolveElement(reference: TElementAnchor): void {

@@ -8,6 +8,7 @@
  * «Телепорт слоя» и «Панель ходит с местом».
  */
 
+import { resolveTargetElement } from '@soxa-ui/plugins'
 import { TPlaceContext } from '../context/place-context.class'
 import { isPlaceOwner } from './marks'
 import { isRelocating, owe, rebuild, relocate } from './relocation'
@@ -83,8 +84,7 @@ export class TTeleport {
 	/** В цель или на место; отдаёт, на своём ли месте корень (цели нет — `false`). */
 	place({ target, contained }: TTeleportPlace): boolean {
 		const root = this._root
-		const wanted =
-			contained || target === null ? null : root.ownerDocument.querySelector(target)
+		const wanted = contained ? null : resolveTargetElement(root.ownerDocument, target)
 
 		if (wanted === null) this._home()
 		else if (root.parentNode !== wanted) this._moveTo(wanted)

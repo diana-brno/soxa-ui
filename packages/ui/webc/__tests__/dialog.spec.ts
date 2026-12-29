@@ -402,11 +402,11 @@ describe('подложка — спутник окна', () => {
 		expect(first.children).toHaveLength(0)
 	})
 
-	it('цели нет — окно с подложкой на месте и скрыты, цель вернулась — оба в цели', async () => {
+	it.each(['#so-test-missing', '#123'])('возврат окна с подложкой после %s', async (target) => {
 		const dialog = await render({ attrs: 'visible' })
 		const shade = backdrop()
 
-		dialog.target = '#so-test-missing'
+		dialog.target = target
 		await flush()
 
 		expect(dialog.parentElement).toBe(place())
