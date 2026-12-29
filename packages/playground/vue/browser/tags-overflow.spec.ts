@@ -47,8 +47,6 @@ const harness = (width: number, props: Record<string, unknown> = {}) =>
 		},
 	})
 
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-
 /** Узел по селектору; нет его — тест падает здесь, а не на чтении свойства. */
 const find = (selector: string, root: ParentNode = document): HTMLElement => {
 	const element = root.querySelector(selector)
@@ -60,9 +58,19 @@ const find = (selector: string, root: ParentNode = document): HTMLElement => {
 
 const row = () => find('.so-tags')
 
-/** Все теги в ряду: отрисовка идёт кадрами, поэтому через poll. */
-const settled = (count: number) =>
-	expect.poll(() => row().querySelectorAll('.so-tags-item').length).toBe(count)
+/** Wait for the keyboard and scroll plugins to receive the row before sending keys. */
+const crowded = async (props: Record<string, unknown>) => {
+	let readyRow: Element | undefined
+	const onReady = (element: Element) => {
+		readyRow = element
+	}
+
+	render(harness(NARROW, { ...props, 'onElement:ready': onReady }))
+
+	await expect.poll(() => readyRow?.querySelectorAll('.so-tags-item').length).toBe(TAGS.length)
+
+	expect(row().scrollWidth, 'ряду тесно').toBeGreaterThan(row().clientWidth)
+}
 
 /**
  * Стрелка переводит фокус на тег у края прокрутки, видимый частично, — и тег
@@ -153,17 +161,7 @@ beforeEach(() => {
  * кольцо там даёт отступ прокрутки ряда (`arrowOntoCutTag`).
  */
 describe('режим scroll: кольцо фокуса у краёв ряда', () => {
-	beforeEach(async () => {
-		render(harness(NARROW, { overflow: 'scroll', mode: 'single' }))
-
-		await settled(TAGS.length)
-
-		// Ряду тесно. Под ним полоса прокрутки, и запас снизу обязан стоять
-		// над ней, а не под ней. А последний тег встаёт к краю ряда, только
-		// когда ряд докручен: на просторе он стоял бы далеко от края, и
-		// проверка кольца прошла бы вхолостую
-		expect(row().scrollWidth, 'ряду тесно').toBeGreaterThan(row().clientWidth)
-	})
+	beforeEach(() => crowded({ mode: 'single' }))
 
 	/** Сколько ряду осталось до конца прокрутки. */
 	const toEnd = () => row().scrollWidth - row().clientWidth - row().scrollLeft
@@ -265,20 +263,6 @@ describe('режим scroll: элемент под фокусом у края р
 
 		expect(box.left, `${what}: левый край`).toBeGreaterThanOrEqual(left - 0.5)
 		expect(box.right, `${what}: правый край`).toBeLessThanOrEqual(right + 0.5)
-	}
-
-	/** Ряд — в одну строку, и ему тесно: иначе доводить нечего. */
-	const crowded = async (props: Record<string, unknown>) => {
-		render(harness(NARROW, { overflow: 'scroll', ...props }))
-
-		await settled(TAGS.length)
-
-		expect(row().scrollWidth, 'ряду тесно').toBeGreaterThan(row().clientWidth)
-
-		// Узел ряда плагины получают кадром позже (`TElementPlugin`), и до того
-		// доводить ряд некому
-		await nextFrame()
-		await nextFrame()
 	}
 
 	/**
