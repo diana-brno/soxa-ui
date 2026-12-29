@@ -3,4 +3,4 @@
 '@soxa-ui/angular': patch
 ---
 
-Add `TInputPort.reset` so explicit input resets clear stored input memory, and route Angular form resets through it once per command without duplicating writes through `syncInputs`.
+Add `TInputPort.reset` and nested-write protection across `TInputPort` passes, and route Angular form resets through `resetInputs` once per command without duplicating writes through `syncInputs`.

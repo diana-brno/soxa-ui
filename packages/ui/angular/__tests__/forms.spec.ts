@@ -922,6 +922,28 @@ describe('initial form writes', () => {
 		expect(host.ctrl.disabled).toBe(false)
 	})
 
+	it('keeps a nested writeValue triggered during a pending disabled update', () => {
+		const fixture = TestBed.createComponent(EarlyWritesCtrlHost)
+		const host = fixture.componentInstance
+		const probeEl = fixture.debugElement.query(By.directive(SpyTextareaComponent))
+		const accessor = probeEl.injector.get(ValueAccessorDirective)
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+		const onDisabled = () => {
+			accessor.writeValue('new')
+		}
+
+		host.ctrl.events.on('change:disabled', onDisabled)
+		accessor.writeValue('old')
+		accessor.setDisabledState(true)
+
+		fixture.detectChanges()
+		host.ctrl.events.off('change:disabled', onDisabled)
+
+		expect(host.ctrl.disabled).toBe(true)
+		expect(host.ctrl.value).toBe('new')
+		expect(write.mock.calls).toEqual([['new']])
+	})
+
 	it('handles delayed registration inside an NgForm and delivers user edits once', async () => {
 		const fixture = TestBed.createComponent(NamedModelHost)
 		const host = fixture.componentInstance

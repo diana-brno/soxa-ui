@@ -30,7 +30,6 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	private readonly _host = inject<ElementRef<Element>>(ElementRef).nativeElement
 	private _binding?: Pick<TBinding, 'syncInputs' | 'syncEvents' | 'resetInputs'>
 	private _pending: Record<string, unknown> = {}
-	private _disabledVersion = 0
 	private _writing = 0
 	private _onChange?: (value: unknown) => void
 	private _onTouched = () => {}
@@ -55,7 +54,6 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	}
 
 	setDisabledState(disabled: boolean): void {
-		this._disabledVersion++
 		this._pending['disabled'] = disabled
 		this._flush(!this._onChange)
 	}
@@ -82,34 +80,26 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 		this._stop?.()
 	}
 
-	/** Consumes each pending input once, before a setter can trigger another form write. */
+	/** Consumes pending inputs in order so a nested write supersedes earlier queued keys. */
 	private _flush(initial: boolean): void {
-		if (!this._binding) return
+		if (!this._binding || Object.keys(this._pending).length === 0) return
 
-		const inputs = this._pending
-		if (Object.keys(inputs).length === 0) return
-
-		this._pending = {}
 		this._writing++
 		if (initial) initializing.set(this, (initializing.get(this) ?? 0) + 1)
 
 		try {
-			// A form reset is an explicit command even when no value was previously bound.
-			// Sending undefined through the input delta as well would reset the same line twice.
-			if (Object.hasOwn(inputs, 'value') && inputs['value'] === undefined) {
-				const disabledVersion = this._disabledVersion
+			while (Object.keys(this._pending).length > 0) {
+				const inputs = this._pending
 
-				this._binding.resetInputs(['value'])
-
-				// Skip the queued disabled value if a nested write superseded it during the reset.
-				if (
-					Object.hasOwn(inputs, 'disabled') &&
-					this._disabledVersion === disabledVersion
-				) {
-					this._binding.syncInputs({ disabled: inputs['disabled'] })
+				// A form reset is an explicit command even when no value was previously bound.
+				// Leave other queued keys in `_pending` so a nested write during reset replaces them.
+				if (Object.hasOwn(inputs, 'value') && inputs['value'] === undefined) {
+					delete inputs['value']
+					this._binding.resetInputs(['value'])
+				} else {
+					this._pending = {}
+					this._binding.syncInputs(inputs)
 				}
-			} else {
-				this._binding.syncInputs(inputs)
 			}
 		} finally {
 			this._writing--
