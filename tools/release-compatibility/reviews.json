@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "id": "input-port-reset",
+    "baseline": "22cb163c1f2e2a9d19cf676102fd681418d8e50a210749ef7d4e2f6e30a1eb47",
+    "impact": "compatible",
+    "reason": "TInputPort adds an additive reset(names) method that resets named writable lines to their descriptor defaults and clears stored input memory. Existing seed, constructor, full, and delta signatures and behavior remain backward compatible.",
+    "guide": "docs/upgrade/input-port-reset.md",
+    "changes": ["1fda17d5bff801b434794eb50cf79baaf731a2fae72a290242cd2d613f020940"]
+  }
+]

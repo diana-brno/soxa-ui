@@ -226,8 +226,8 @@ const components: Plugin = {
  * `sideEffects` included. Import paths listed in `sources` lead to sources,
  * every other package stays external.
  */
-async function bundle(contents: string, sources: readonly string[]): Promise<Metafile> {
-	const { metafile } = await build({
+function buildApplication(contents: string, sources: readonly string[]) {
+	return build({
 		stdin: { contents, resolveDir: ROOT, loader: 'ts' },
 		absWorkingDir: ROOT,
 		bundle: true,
@@ -240,8 +240,10 @@ async function bundle(contents: string, sources: readonly string[]): Promise<Met
 		alias: Object.fromEntries(sources.map((path) => [path, join(ROOT, SOURCES[path] ?? path)])),
 		plugins: [components],
 	})
+}
 
-	return metafile
+async function bundle(contents: string, sources: readonly string[]): Promise<Metafile> {
+	return (await buildApplication(contents, sources)).metafile
 }
 
 function normalize(file: string): string {
@@ -347,6 +349,17 @@ describe('sideEffects библиотечных пакетов', () => {
 			expect(withEffects.filter((file) => !kept.includes(file))).toEqual([])
 		},
 	)
+
+	it('keeps template-driven forms out of an Angular input without form bindings', async () => {
+		const entry = named('@soxa-ui/angular', 'TInputComponent')
+		const { outputFiles } = await buildApplication(entry, Object.keys(SOURCES))
+
+		// Framework packages stay external, so the emitted imports show which
+		// runtime dependencies a consumer has to keep for this control.
+		const script = outputFiles[0].text
+		expect(script).toContain('NG_VALUE_ACCESSOR')
+		expect(script).not.toMatch(/\b(NgModel|NgForm|NgModelGroup|FormsModule)\b/)
+	})
 
 	it.each(Object.entries(BUTTONS))(
 		'%s: сборка одной кнопки не содержит Table и Calendar',

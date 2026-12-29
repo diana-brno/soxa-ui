@@ -104,6 +104,22 @@ export class TInputPort {
 		}
 	}
 
+	/**
+	 * Explicit reset command for named writable inputs.
+	 * Resets each matching line to its default and clears its stored input value,
+	 * even when the framework has never provided that input before.
+	 */
+	reset(names: readonly string[]): void {
+		for (let index = 0; index < this._lines.length; index++) {
+			const line = this._lines[index]
+
+			if (!names.includes(line.name)) continue
+
+			this._given[index] = undefined
+			line.reset(this._owners)
+		}
+	}
+
 	/** Запомнить значение входа: ответ — сменилось ли оно. */
 	private _take(index: number, value: unknown): boolean {
 		if (sameValue(this._given[index], value)) return false

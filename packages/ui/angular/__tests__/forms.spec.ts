@@ -2,11 +2,21 @@ import { describe, it, expect, vi } from 'vitest'
 import { ChangeDetectionStrategy, Component, signal, ɵgetDirectiveDef } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { By } from '@angular/platform-browser'
-import { FormsModule, ReactiveFormsModule, FormControl, FormGroup, NgModel } from '@angular/forms'
+import {
+	FormsModule,
+	ReactiveFormsModule,
+	FormControl,
+	FormGroup,
+	NgForm,
+	NgModel,
+} from '@angular/forms'
 import * as core from '@soxa-ui/core'
 import * as angular from '@soxa-ui/angular'
 import { exportedDeclarations } from './declarations'
-import { ValueAccessorDirective } from '../src/adapter/runtime/value-accessor.directive'
+import {
+	isFormInitializing,
+	ValueAccessorDirective,
+} from '../src/adapter/runtime/value-accessor.directive'
 import { TTextareaSurface } from '../src/generated/textarea.metadata'
 import { setupTextarea } from '../src/components/textarea/setup.component'
 
@@ -617,6 +627,27 @@ class InitialModelOutputHost {
 	readonly valueChanges: unknown[] = []
 }
 
+@Component({
+	selector: 'probe-named-model-output',
+	imports: [FormsModule, angular.TTextareaComponent],
+	template: `
+		<form>
+			<div
+				so-textarea
+				name="note"
+				[ctrl]="ctrl"
+				[(ngModel)]="value"
+				(valueChange)="changes.push($event)"
+			></div>
+		</form>
+	`,
+})
+class NamedModelHost {
+	ctrl?: core.TTextarea
+	readonly value = signal('initial')
+	readonly changes: unknown[] = []
+}
+
 describe('initial form writes', () => {
 	it('clears an existing ctrl value when the initial form value is null', () => {
 		const fixture = TestBed.createComponent(InputReactive)
@@ -691,6 +722,7 @@ describe('initial form writes', () => {
 
 		accessor.registerOnChange(onChange)
 		accessor.writeValue('first')
+		accessor.setDisabledState(false)
 		accessor.writeValue('final')
 		accessor.setDisabledState(true)
 
@@ -726,7 +758,7 @@ describe('initial form writes', () => {
 
 		expect(probe.setupInputs).toEqual([{ tag: 'div' }])
 		expect(probe.resetInputsCalls).toEqual([['value']])
-		expect(probe.syncInputsCalls).toEqual([{ value: undefined, disabled: true }])
+		expect(probe.syncInputsCalls).toEqual([{ disabled: true }])
 		expect(host.valueChanges).toEqual([])
 		expect(onChange).toHaveBeenCalledTimes(0)
 		expect(ctrl.value).toBe('')
@@ -750,7 +782,7 @@ describe('initial form writes', () => {
 
 		expect(probe.setupInputs).toEqual([{ tag: 'div' }])
 		expect(probe.resetInputsCalls).toEqual([['value']])
-		expect(probe.syncInputsCalls).toEqual([{ value: undefined, disabled: true }])
+		expect(probe.syncInputsCalls).toEqual([{ disabled: true }])
 		expect(host.valueChanges).toEqual([])
 		expect(onChange).toHaveBeenCalledTimes(0)
 		expect(host.ctrl.value).toBe('')
@@ -820,20 +852,252 @@ describe('initial form writes', () => {
 		expect(controlChanges).toEqual([null])
 	})
 
+	it('resets the value once per form command, including after a user edit', () => {
+		const fixture = TestBed.createComponent(InitialNullGroupHost)
+		const host = fixture.componentInstance
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+
+		fixture.detectChanges()
+
+		expect(write.mock.calls).toEqual([['']])
+
+		host.form.controls.note.setValue('saved')
+		write.mockClear()
+		host.form.reset()
+
+		expect(write.mock.calls).toEqual([['']])
+
+		host.ctrl.value = 'edited'
+		write.mockClear()
+		host.form.reset()
+
+		expect(write.mock.calls).toEqual([['']])
+	})
+
+	it('delivers a reset and the following write from the same output handler in order', () => {
+		const fixture = TestBed.createComponent(InitialNullGroupHost)
+		const host = fixture.componentInstance
+		const control = host.form.controls.note
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+
+		fixture.detectChanges()
+		write.mockClear()
+
+		const textarea = fixture.debugElement.query(By.directive(angular.TTextareaComponent))
+		const component = textarea.injector.get(angular.TTextareaComponent)
+		component.valueChange.subscribe((value) => {
+			if (value !== 'outer') return
+
+			control.reset()
+			control.setValue('last')
+		})
+
+		control.setValue('outer')
+
+		expect(write.mock.calls).toEqual([['outer'], [''], ['last']])
+		expect(host.valueChanges).toEqual(['outer', '', 'last'])
+		expect(host.ctrl.value).toBe('last')
+	})
+
+	it('applies a nested post-registration write after an initial flush finishes', () => {
+		const fixture = TestBed.createComponent(EarlyWritesOwnHost)
+		const host = fixture.componentInstance
+		const probeEl = fixture.debugElement.query(By.directive(SpyTextareaComponent))
+		const probe = probeEl.injector.get(SpyTextareaComponent)
+		const accessor = probeEl.injector.get(ValueAccessorDirective)
+		const onChange = vi.fn()
+
+		fixture.detectChanges()
+
+		const ctrl = probe.ctrlInstance()
+		if (!ctrl) throw new Error('Missing assembled textarea instance')
+
+		let triggered = false
+		const onValue = () => {
+			if (triggered) return
+
+			triggered = true
+			expect(isFormInitializing(accessor)).toBe(true)
+			accessor.registerOnChange(onChange)
+			accessor.writeValue('nested')
+		}
+
+		ctrl.events.on('change:value', onValue)
+
+		// Runs before registerOnChange (silent), while the listener registers and queues a write.
+		accessor.writeValue('outer')
+		ctrl.events.off('change:value', onValue)
+
+		expect(isFormInitializing(accessor)).toBe(false)
+
+		ctrl.value = 'after'
+
+		expect(host.valueChanges).toEqual(['nested', 'after'])
+		expect(onChange).toHaveBeenCalledExactlyOnceWith('after')
+	})
+
+	it('keeps a nested setDisabledState triggered during a pending null reset', () => {
+		const fixture = TestBed.createComponent(EarlyWritesCtrlHost)
+		const host = fixture.componentInstance
+		const probeEl = fixture.debugElement.query(By.directive(SpyTextareaComponent))
+		const accessor = probeEl.injector.get(ValueAccessorDirective)
+		const onValue = () => {
+			accessor.setDisabledState(false)
+		}
+
+		host.ctrl.events.on('change:value', onValue)
+		accessor.writeValue(null)
+		accessor.setDisabledState(true)
+
+		fixture.detectChanges()
+		host.ctrl.events.off('change:value', onValue)
+
+		expect(host.ctrl.value).toBe('')
+		expect(host.ctrl.disabled).toBe(false)
+	})
+
+	it('keeps a nested writeValue triggered during a pending disabled update', () => {
+		const fixture = TestBed.createComponent(EarlyWritesCtrlHost)
+		const host = fixture.componentInstance
+		const probeEl = fixture.debugElement.query(By.directive(SpyTextareaComponent))
+		const accessor = probeEl.injector.get(ValueAccessorDirective)
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+		const onDisabled = () => {
+			accessor.writeValue('new')
+		}
+
+		host.ctrl.events.on('change:disabled', onDisabled)
+		accessor.writeValue('old')
+		accessor.setDisabledState(true)
+
+		fixture.detectChanges()
+		host.ctrl.events.off('change:disabled', onDisabled)
+
+		expect(host.ctrl.disabled).toBe(true)
+		expect(host.ctrl.value).toBe('new')
+		expect(write.mock.calls).toEqual([['old'], ['new']])
+	})
+
+	it.each(['initial', 'stale', null])('applies ngModel %s once', async (value) => {
+		const fixture = TestBed.createComponent(InitialModelOutputHost)
+		const host = fixture.componentInstance
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+		host.value.set(value)
+
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(write.mock.calls).toEqual([[value ?? '']])
+		expect(host.valueChanges).toEqual([])
+
+		host.value.set('updated')
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(host.valueChanges).toEqual(['updated'])
+	})
+
+	it('silences only the first of two ngModel inputs before NgForm registration', async () => {
+		const fixture = TestBed.createComponent(NamedModelHost)
+		const host = fixture.componentInstance
+
+		fixture.detectChanges()
+		host.value.set('second')
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(host.changes).toEqual(['second'])
+	})
+
+	it('emits both updates when a programmatic write precedes the ngModel input', async () => {
+		const fixture = TestBed.createComponent(InitialModelOutputHost)
+		const host = fixture.componentInstance
+		const model = fixture.debugElement.query(By.directive(NgModel)).injector.get(NgModel)
+
+		fixture.detectChanges()
+		model.control.setValue('intermediate', { emitViewToModelChange: false })
+
+		expect(host.ctrl.value).toBe('intermediate')
+		expect(host.valueChanges).toEqual(['intermediate'])
+
+		await fixture.whenStable()
+
+		expect(host.ctrl.value).toBe('initial')
+		expect(host.valueChanges).toEqual(['intermediate', 'initial'])
+	})
+
+	it('preserves a non-null write queued before ngModel connects', async () => {
+		const fixture = TestBed.createComponent(InitialModelOutputHost)
+		const host = fixture.componentInstance
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+		const field = fixture.debugElement.query(By.directive(ValueAccessorDirective))
+
+		field.injector.get(ValueAccessorDirective).writeValue('early')
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(write.mock.calls).toEqual([['early'], ['initial']])
+		expect(host.valueChanges).toEqual([])
+	})
+
+	it('applies the existing NgForm control value before the bound input', async () => {
+		const fixture = TestBed.createComponent(NamedModelHost)
+		const host = fixture.componentInstance
+		const form = fixture.debugElement.query(By.directive(NgForm)).injector.get(NgForm)
+		host.ctrl = new core.TTextarea()
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+		form.form.registerControl('note', new FormControl('existing'))
+
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(write.mock.calls).toEqual([['existing'], ['initial']])
+		expect(host.changes).toEqual([])
+	})
+
+	it('handles delayed registration inside an NgForm and delivers user edits once', async () => {
+		const fixture = TestBed.createComponent(NamedModelHost)
+		const host = fixture.componentInstance
+		const model = fixture.debugElement.query(By.directive(NgModel)).injector.get(NgModel)
+		const onChange = vi.spyOn(model, 'viewToModelUpdate')
+
+		fixture.detectChanges()
+		await fixture.whenStable()
+		await frame()
+		fixture.detectChanges()
+
+		const root: HTMLElement = fixture.nativeElement
+		const field = root.querySelector('textarea')
+		if (!field) throw new Error('Missing textarea')
+
+		expect(field.value).toBe('initial')
+		expect(onChange).not.toHaveBeenCalled()
+		expect(host.changes).toEqual([])
+
+		field.value = 'typed'
+		field.dispatchEvent(new Event('input', { bubbles: true }))
+
+		expect(host.value()).toBe('typed')
+		expect(onChange).toHaveBeenCalledExactlyOnceWith('typed')
+		expect(host.changes).toEqual(['typed'])
+	})
+
 	it('handles post-connect writes, disabled toggle, first user change and reset with ngModel', async () => {
 		const fixture = TestBed.createComponent(InitialModelOutputHost)
 		const host = fixture.componentInstance
+		const model = fixture.debugElement.query(By.directive(NgModel)).injector.get(NgModel)
+		const onChange = vi.spyOn(model, 'viewToModelUpdate')
 
 		fixture.detectChanges()
 		await fixture.whenStable()
 		await frame()
 
+		expect(onChange).not.toHaveBeenCalled()
 		expect(host.ctrl.value).toBe('initial')
 		expect(host.value()).toBe('initial')
+		expect(host.valueChanges).toEqual([])
 
-		const control = fixture.debugElement
-			.query(By.directive(NgModel))
-			.injector.get(NgModel).control
+		const control = model.control
 		const controlChanges: unknown[] = []
 		control.valueChanges.subscribe((value) => controlChanges.push(value))
 
@@ -845,6 +1109,8 @@ describe('initial form writes', () => {
 		field.dispatchEvent(new Event('input', { bubbles: true }))
 
 		expect(host.value()).toBe('typed')
+		expect(onChange).toHaveBeenCalledExactlyOnceWith('typed')
+		expect(host.valueChanges).toEqual(['typed'])
 		expect(controlChanges).toEqual(['typed'])
 
 		control.disable()
