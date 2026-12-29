@@ -1683,8 +1683,11 @@ Surfaces with a writable `value` model inherit the generated host directive
 `ValueAccessorDirective`. It provides `NG_VALUE_ACCESSOR`; component classes contain no
 form hooks. The base connects the directive before subscribing template outputs so writes
 received before assembly apply once through `connect()` without emitting initial output
-changes. A single exchange subscription feeds the existing output emitters and the
-directive. Form writes suppress the return notification. Model changes call `onChange` and
+changes. NgModel first connects an empty control and then delivers the bound model.
+The accessor waits for that input and applies it silently, even when a different
+programmatic write intervenes. An explicit reset goes through `resetInputs` alone.
+The input delta receives only the remaining writes. Form writes suppress the return
+notification. Model changes call `onChange` and
 `soActionBlur` calls `onTouched` once when focus leaves the host and its own teleported
 panel (`TActionPanelPlugin` extends `TActionPlugin` across the own `TDismissPlugin`
 panel). Null resets to the descriptor default. The private AOT export is
