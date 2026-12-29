@@ -2,7 +2,14 @@ import { describe, it, expect, vi } from 'vitest'
 import { ChangeDetectionStrategy, Component, signal, ɵgetDirectiveDef } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { By } from '@angular/platform-browser'
-import { FormsModule, ReactiveFormsModule, FormControl, FormGroup, NgModel } from '@angular/forms'
+import {
+	FormsModule,
+	ReactiveFormsModule,
+	FormControl,
+	FormGroup,
+	NgForm,
+	NgModel,
+} from '@angular/forms'
 import * as core from '@soxa-ui/core'
 import * as angular from '@soxa-ui/angular'
 import { exportedDeclarations } from './declarations'
@@ -628,6 +635,7 @@ class InitialModelOutputHost {
 			<div
 				so-textarea
 				name="note"
+				[ctrl]="ctrl"
 				[(ngModel)]="value"
 				(valueChange)="changes.push($event)"
 			></div>
@@ -635,6 +643,7 @@ class InitialModelOutputHost {
 	`,
 })
 class NamedModelHost {
+	ctrl?: core.TTextarea
 	readonly value = signal('initial')
 	readonly changes: unknown[] = []
 }
@@ -1000,7 +1009,7 @@ describe('initial form writes', () => {
 		expect(host.changes).toEqual(['second'])
 	})
 
-	it('keeps programmatic writes visible while the initial ngModel input is pending', async () => {
+	it('emits both updates when a programmatic write precedes the ngModel input', async () => {
 		const fixture = TestBed.createComponent(InitialModelOutputHost)
 		const host = fixture.componentInstance
 		const model = fixture.debugElement.query(By.directive(NgModel)).injector.get(NgModel)
@@ -1014,7 +1023,36 @@ describe('initial form writes', () => {
 		await fixture.whenStable()
 
 		expect(host.ctrl.value).toBe('initial')
-		expect(host.valueChanges).toEqual(['intermediate'])
+		expect(host.valueChanges).toEqual(['intermediate', 'initial'])
+	})
+
+	it('preserves a non-null write queued before ngModel connects', async () => {
+		const fixture = TestBed.createComponent(InitialModelOutputHost)
+		const host = fixture.componentInstance
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+		const field = fixture.debugElement.query(By.directive(ValueAccessorDirective))
+
+		field.injector.get(ValueAccessorDirective).writeValue('early')
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(write.mock.calls).toEqual([['early'], ['initial']])
+		expect(host.valueChanges).toEqual([])
+	})
+
+	it('applies the existing NgForm control value before the bound input', async () => {
+		const fixture = TestBed.createComponent(NamedModelHost)
+		const host = fixture.componentInstance
+		const form = fixture.debugElement.query(By.directive(NgForm)).injector.get(NgForm)
+		host.ctrl = new core.TTextarea()
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+		form.form.registerControl('note', new FormControl('existing'))
+
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(write.mock.calls).toEqual([['existing'], ['initial']])
+		expect(host.changes).toEqual([])
 	})
 
 	it('handles delayed registration inside an NgForm and delivers user edits once', async () => {

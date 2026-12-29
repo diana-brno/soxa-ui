@@ -1683,10 +1683,15 @@ Surfaces with a writable `value` model inherit the generated host directive
 `ValueAccessorDirective`. It provides `NG_VALUE_ACCESSOR`; component classes contain no
 form hooks. The base connects the directive before subscribing template outputs so writes
 received before assembly apply once through `connect()` without emitting initial output
-changes. `NgModel` first registers a placeholder and delivers its bound input asynchronously.
-Capture the first input at connection, before a named control registers with `NgForm`.
-The first matching write is silent. The accessor receives only the value, so a programmatic
-write of that same value during registration is indistinguishable from the initial input.
+changes. Resolve the host's `NgControl` at connection, before `NgForm` registers named
+controls. The public `model` and `options` inputs identify template-driven bindings without
+importing the concrete `NgModel` class into every value component. Only the empty registration
+placeholder is skipped. A named control can already have a value.
+
+Only the first write after registration can silently deliver the initial template input.
+If a different programmatic write arrives first, both changes reach the template. The accessor
+receives only the value, so a first programmatic write equal to the initial input is
+indistinguishable from that input.
 
 Only pre-connection inputs coalesce. Nested form commands run in order after the active
 write. An explicit reset goes through `resetInputs` (`TInputPort.reset`) once so the input

@@ -7,7 +7,7 @@ import {
 	Injector,
 	type OnDestroy,
 } from '@angular/core'
-import { NG_VALUE_ACCESSOR, NgModel, type ControlValueAccessor } from '@angular/forms'
+import { NG_VALUE_ACCESSOR, NgControl, type ControlValueAccessor } from '@angular/forms'
 import type { TBinding } from './useAdapter'
 
 type TFormInputs = { value?: unknown; disabled?: boolean }
@@ -53,12 +53,14 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 		const pending = this._pending
 		this._pending = {}
 
-		// Read the first template input before NgForm can defer registration.
-		// NgModel injects this accessor, so it cannot be resolved in the constructor.
-		const model = this._injector.get(NgModel, null, { self: true })
-		if (model) {
-			this._pendingModel = model.model
-			delete pending.value
+		// Only NgModel exposes both ngModel and ngModelOptions. Resolving the
+		// common token keeps template-driven forms out of standalone controls.
+		const control = this._injector.get(NgControl, null, { self: true })
+
+		if (control && 'model' in control && 'options' in control) {
+			this._pendingModel = control.model
+
+			if (pending.value === undefined) delete pending.value
 		}
 
 		if ('value' in pending || 'disabled' in pending) this._write(pending, true)
@@ -67,14 +69,14 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	}
 
 	writeValue(value: unknown): void {
-		// NgModel registers with a placeholder. Reactive forms register with the real value.
-		if (!this._onChange && this._pendingModel !== NO_MODEL) return
+		// An existing named control can supply a real value during registration.
+		if (value === null && !this._onChange && this._pendingModel !== NO_MODEL) return
 
-		// A different programmatic write can precede the asynchronous template input.
-		const initial = Object.is(value, this._pendingModel)
-		if (initial) this._pendingModel = NO_MODEL
+		// Only the first write after registration can be the initial template input.
+		const initial = !this._onChange || Object.is(value, this._pendingModel)
+		if (this._onChange) this._pendingModel = NO_MODEL
 
-		this._write({ value: value ?? undefined }, initial || !this._onChange)
+		this._write({ value: value ?? undefined }, initial)
 	}
 
 	setDisabledState(disabled: boolean): void {
