@@ -98,19 +98,31 @@ class TargetHost {
 	standalone: true,
 	imports: [TFrameComponent],
 	template: `<span class="before"></span>
-		<div so-frame visible [contained]="contained()">Панель</div>
+		<div so-frame visible [target]="target()" [contained]="contained()">Панель</div>
 		<span class="after"></span>`,
 })
 class ContainedHost {
+	readonly target = signal<string | undefined>(undefined)
 	readonly contained = signal(true)
 }
 
 @Component({
 	standalone: true,
 	imports: [TFrameComponent],
-	template: `<div so-frame visible target="#missing" class="app-panel">Панель</div>`,
+	template: `<div
+		so-frame
+		visible
+		[target]="target()"
+		[contained]="contained()"
+		class="app-panel"
+	>
+		Панель
+	</div>`,
 })
-class MissingHost {}
+class MissingHost {
+	readonly target = signal('')
+	readonly contained = signal(false)
+}
 
 @Component({
 	standalone: true,
@@ -316,8 +328,12 @@ describe('Frame · телепорт', () => {
 		expect(node.style.display).toBe('')
 	})
 
-	it('contained — без телепорта: узел на месте, якоря нет', () => {
-		const fixture = mountHost(ContainedHost)
+	it.each([undefined, '#123'])('contained оставляет панель на месте при target=%s', (target) => {
+		const fixture = TestBed.createComponent(ContainedHost)
+
+		fixture.componentInstance.target.set(target)
+		fixture.detectChanges()
+
 		const place: HTMLElement = fixture.nativeElement
 
 		expect(frame().parentElement).toBe(place)
@@ -362,18 +378,28 @@ describe('Frame · телепорт', () => {
 	 * Цели нет — панели нет. Убрать элемент потребителя компонент не может:
 	 * он стоит на месте пустым и скрытым, с тем, что написал потребитель.
 	 */
-	it('цели нет — панели нет: узел на месте, пустой и скрытый', () => {
-		const fixture = mountHost(MissingHost)
+	it.each(['#missing', '[bad', '#123', '['])('нет цели %s при монтировании', (target) => {
+		const fixture = TestBed.createComponent(MissingHost)
+
+		fixture.componentInstance.target.set(target)
+		fixture.detectChanges()
+
 		const place: HTMLElement = fixture.nativeElement
 		const node = bareFrame()
 
 		expect(node.parentElement).toBe(place)
 		expectNoPanel(node)
 		expect(node.classList.contains('app-panel')).toBe(true)
+
+		fixture.componentInstance.contained.set(true)
+		fixture.detectChanges()
+
+		expect(frame().parentElement).toBe(place)
+		expect(frame().style.display).toBe('')
 	})
 
-	it('цель пропала — узел возвращается на место, панели больше нет', () => {
-		addTarget('first')
+	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
+		const first = addTarget('first')
 
 		const fixture = mountHost(TargetHost)
 		const place: HTMLElement = fixture.nativeElement
@@ -381,21 +407,24 @@ describe('Frame · телепорт', () => {
 
 		expect(node.textContent).toBe('Панель')
 
-		fixture.componentInstance.target.set('#missing')
+		fixture.componentInstance.target.set(missing)
 		fixture.detectChanges()
 
+		expect(first.children).toHaveLength(0)
 		expect(bareFrame()).toBe(node)
 		expect(node.parentElement).toBe(place)
 		expectNoPanel(node)
 		expect(anchors(place)).toHaveLength(0)
 
 		// Цель вернулась — панель снова есть, тем же узлом
-		fixture.componentInstance.target.set('#first')
+		fixture.componentInstance.target.set('body > section#first')
 		fixture.detectChanges()
 
 		expect(frame()).toBe(node)
+		expect(node.parentElement).toBe(first)
 		expect(node.style.display).toBe('')
 		expect(node.textContent).toBe('Панель')
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
 	})
 
 	it('снятие убирает узел из цели и якорь с места', () => {

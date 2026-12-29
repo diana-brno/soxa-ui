@@ -8,8 +8,6 @@ export type { TMotionMode } from './motion'
 // дескрипторы. Хранилище внутреннее: читают его только эти плагины, а
 // приложение язык и словарь задаёт и знает о смене без посредника.
 export * from './locale'
-// Из utils наружу отдаются только `toCssValue` и `TPoint` — тип пропа `point`
-// плагина якоря: без него не выписать декларации компонентов с этим плагином.
-// Тип-гарды узла — внутренний инструмент пакета, снаружи сужать узел незачем.
-export { toCssValue } from './utils'
+// Adapters resolve layer targets in their own document. TPoint is part of the anchor props.
+export { resolveTargetElement, toCssValue } from './utils'
 export type { TPoint } from './utils'

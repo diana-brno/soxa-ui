@@ -274,6 +274,36 @@ describe('разметка', () => {
 		expect(host.contains(panel())).toBe(true)
 		expect(host.contains(backdrop())).toBe(true)
 	})
+
+	it('возвращает окно и подложку вместе после ошибки селектора', () => {
+		const host = document.createElement('section')
+		host.id = 'layers'
+		document.body.append(host)
+
+		const dialog = (target: string) => (
+			<Dialog visible target={target}>
+				{inside}
+			</Dialog>
+		)
+		const { render } = mount(dialog('#layers'))
+		const root = panel()
+		const shade = backdrop()
+
+		expect(host.contains(root)).toBe(true)
+		expect(host.contains(shade)).toBe(true)
+
+		render(dialog('#123'))
+
+		expect(host.children).toHaveLength(0)
+		expect(document.querySelector('.so-dialog, .so-backdrop')).toBeNull()
+
+		render(dialog('#layers'))
+
+		expect(panel()).toBe(root)
+		expect(backdrop()).toBe(shade)
+		expect(host.contains(root)).toBe(true)
+		expect(shade.nextElementSibling).toBe(root)
+	})
 })
 
 describe('отступ', () => {

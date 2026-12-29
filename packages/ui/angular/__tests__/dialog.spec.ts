@@ -1147,18 +1147,18 @@ describe('подложка — спутник окна', () => {
 	 * скрытым, а подложку шаблон не рисует вовсе. Цель вернулась — окно снова
 	 * в ней, тем же узлом, и подложка перед ним.
 	 */
-	it('цели нет — ни окна, ни подложки в цели; цель вернулась — оба в ней', async () => {
+	it.each(['#so-test-missing', '#123'])('возврат окна с подложкой после %s', async (target) => {
 		const fixture = await render(Page, (page) => page.shown.set(true))
 		const root = panel()
 
-		fixture.componentInstance.target.set('#so-test-missing')
+		fixture.componentInstance.target.set(target)
 		check()
 
 		expect(root.parentElement).toBe(place())
 		expect(root.style.display).toBe('none')
 		expect(root.textContent).toBe('')
 		expect(root.classList.contains('so-dialog')).toBe(false)
-		expect(document.querySelector('.so-backdrop:has(+ .so-dialog)')).toBeNull()
+		expect(document.querySelector('.so-backdrop')).toBeNull()
 		expect(anchors(place())).toHaveLength(0)
 
 		fixture.componentInstance.target.set('body')
@@ -1169,7 +1169,7 @@ describe('подложка — спутник окна', () => {
 		expect(backdrop().nextElementSibling).toBe(root)
 		expect(isOpen()).toBe(true)
 		expect(isOpen(backdrop())).toBe(true)
-		expect(document.querySelectorAll('.so-backdrop:has(+ .so-dialog)')).toHaveLength(1)
+		expect(document.querySelectorAll('.so-backdrop')).toHaveLength(1)
 	})
 
 	it('rendered: false прячет окно вместе с подложкой', async () => {

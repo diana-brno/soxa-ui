@@ -57,9 +57,9 @@ describe('Frame · телепорт', () => {
 		expect(first.children).toHaveLength(0)
 	})
 
-	it('contained — без телепорта: узел на месте, в контейнере компонента', () => {
+	it.each([undefined, '#123'])('contained оставляет панель на месте при target=%s', (target) => {
 		const { container } = mount(() => (
-			<Frame contained visible>
+			<Frame target={target} contained visible>
 				Панель
 			</Frame>
 		))
@@ -121,11 +121,11 @@ describe('Frame · телепорт', () => {
 	 * Содержимое разворачивается, только когда его есть где нарисовать: без
 	 * цели компонент в панели не собирается.
 	 */
-	it('цели нет — ни узла, ни собранного содержимого', async () => {
+	it.each(['#missing', '[bad', '#123', '['])('нет цели %s при монтировании', async (target) => {
 		const bundles: unknown[] = []
 
 		mount(() => (
-			<Frame target="#missing" visible>
+			<Frame target={target} visible>
 				<Button onBundleCreate={(bundle: unknown) => bundles.push(bundle)} />
 			</Frame>
 		))
@@ -141,7 +141,7 @@ describe('Frame · телепорт', () => {
 	 * панель из документа, а вернувшаяся получает тот же узел — как при смене
 	 * цели.
 	 */
-	it('цель пропала — панели в документе нет, вернулась — тот же узел в цели', () => {
+	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
 		const first = document.createElement('section')
 
 		first.id = 'first'
@@ -158,16 +158,17 @@ describe('Frame · телепорт', () => {
 		const node = frame()
 		const field = find(node, '.probe', HTMLInputElement)
 
-		setTarget('#missing')
+		setTarget(missing)
 
 		expect(document.querySelector('.so-frame')).toBeNull()
 		expect(first.children).toHaveLength(0)
 
-		setTarget('#first')
+		setTarget('body > section#first')
 
 		expect(frame()).toBe(node)
 		expect(first.contains(node)).toBe(true)
 		expect(node.querySelector('.probe')).toBe(field)
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
 	})
 
 	it('размонтирование убирает узел из цели', () => {

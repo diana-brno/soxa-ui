@@ -921,6 +921,38 @@ describe('Solid', () => {
 		expect(field.value).toBe('набрано')
 	})
 
+	it('возвращает окно и подложку вместе после ошибки селектора', () => {
+		const host = document.createElement('section')
+		host.id = 'layers'
+		document.body.append(host)
+
+		const [target, setTarget] = createSignal('#layers')
+
+		mount(() => (
+			<Dialog visible target={target()}>
+				{inside()}
+			</Dialog>
+		))
+
+		const root = panel()
+		const shade = backdrop()
+
+		expect(host.contains(root)).toBe(true)
+		expect(host.contains(shade)).toBe(true)
+
+		setTarget('#123')
+
+		expect(host.children).toHaveLength(0)
+		expect(document.querySelector('.so-dialog, .so-backdrop')).toBeNull()
+
+		setTarget('#layers')
+
+		expect(panel()).toBe(root)
+		expect(backdrop()).toBe(shade)
+		expect(host.contains(root)).toBe(true)
+		expect(shade.nextElementSibling).toBe(root)
+	})
+
 	it('цели нет — нет ни окна, ни подложки', () => {
 		mount(() => (
 			<Dialog target="#missing" visible>

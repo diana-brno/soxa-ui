@@ -25,6 +25,7 @@ import {
 	untracked,
 	type Signal,
 } from '@angular/core'
+import { resolveTargetElement } from '@soxa-ui/plugins'
 
 export type TTeleportPlace = {
 	/** Селектор цели; `null` — цели нет. */
@@ -117,7 +118,7 @@ export function teleportRoot(
 			const contained = place.contained()
 			const selector = contained ? null : place.target()
 
-			wanted = selector === null ? null : document.querySelector(selector)
+			wanted = resolveTargetElement(document, selector)
 			placed.set(contained || wanted !== null)
 			settle()
 		},
