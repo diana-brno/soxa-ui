@@ -1158,7 +1158,7 @@ describe('подложка — спутник окна', () => {
 		expect(root.style.display).toBe('none')
 		expect(root.textContent).toBe('')
 		expect(root.classList.contains('so-dialog')).toBe(false)
-		expect(document.querySelector('.so-backdrop:has(+ .so-dialog)')).toBeNull()
+		expect(document.querySelector('.so-backdrop')).toBeNull()
 		expect(anchors(place())).toHaveLength(0)
 
 		fixture.componentInstance.target.set('body')
@@ -1169,7 +1169,7 @@ describe('подложка — спутник окна', () => {
 		expect(backdrop().nextElementSibling).toBe(root)
 		expect(isOpen()).toBe(true)
 		expect(isOpen(backdrop())).toBe(true)
-		expect(document.querySelectorAll('.so-backdrop:has(+ .so-dialog)')).toHaveLength(1)
+		expect(document.querySelectorAll('.so-backdrop')).toHaveLength(1)
 	})
 
 	it('rendered: false прячет окно вместе с подложкой', async () => {

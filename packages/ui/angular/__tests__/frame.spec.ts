@@ -98,10 +98,11 @@ class TargetHost {
 	standalone: true,
 	imports: [TFrameComponent],
 	template: `<span class="before"></span>
-		<div so-frame visible [contained]="contained()">Панель</div>
+		<div so-frame visible [target]="target()" [contained]="contained()">Панель</div>
 		<span class="after"></span>`,
 })
 class ContainedHost {
+	readonly target = signal<string | undefined>(undefined)
 	readonly contained = signal(true)
 }
 
@@ -327,8 +328,12 @@ describe('Frame · телепорт', () => {
 		expect(node.style.display).toBe('')
 	})
 
-	it('contained — без телепорта: узел на месте, якоря нет', () => {
-		const fixture = mountHost(ContainedHost)
+	it.each([undefined, '#123'])('contained оставляет панель на месте при target=%s', (target) => {
+		const fixture = TestBed.createComponent(ContainedHost)
+
+		fixture.componentInstance.target.set(target)
+		fixture.detectChanges()
+
 		const place: HTMLElement = fixture.nativeElement
 
 		expect(frame().parentElement).toBe(place)
