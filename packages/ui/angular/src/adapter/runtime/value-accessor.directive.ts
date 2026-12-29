@@ -30,6 +30,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	private readonly _host = inject<ElementRef<Element>>(ElementRef).nativeElement
 	private _binding?: Pick<TBinding, 'syncInputs' | 'syncEvents' | 'resetInputs'>
 	private _pending: Record<string, unknown> = {}
+	private _disabledVersion = 0
 	private _writing = 0
 	private _onChange?: (value: unknown) => void
 	private _onTouched = () => {}
@@ -54,6 +55,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	}
 
 	setDisabledState(disabled: boolean): void {
+		this._disabledVersion++
 		this._pending['disabled'] = disabled
 		this._flush(!this._onChange)
 	}
@@ -95,9 +97,15 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 			// A form reset is an explicit command even when no value was previously bound.
 			// Sending undefined through the input delta as well would reset the same line twice.
 			if (Object.hasOwn(inputs, 'value') && inputs['value'] === undefined) {
+				const disabledVersion = this._disabledVersion
+
 				this._binding.resetInputs(['value'])
 
-				if (Object.hasOwn(inputs, 'disabled')) {
+				// Skip the queued disabled value if a nested write superseded it during the reset.
+				if (
+					Object.hasOwn(inputs, 'disabled') &&
+					this._disabledVersion === disabledVersion
+				) {
 					this._binding.syncInputs({ disabled: inputs['disabled'] })
 				}
 			} else {

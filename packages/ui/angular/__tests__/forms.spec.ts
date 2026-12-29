@@ -902,6 +902,26 @@ describe('initial form writes', () => {
 		expect(onChange).toHaveBeenCalledExactlyOnceWith('after')
 	})
 
+	it('keeps a nested setDisabledState triggered during a pending null reset', () => {
+		const fixture = TestBed.createComponent(EarlyWritesCtrlHost)
+		const host = fixture.componentInstance
+		const probeEl = fixture.debugElement.query(By.directive(SpyTextareaComponent))
+		const accessor = probeEl.injector.get(ValueAccessorDirective)
+		const onValue = () => {
+			accessor.setDisabledState(false)
+		}
+
+		host.ctrl.events.on('change:value', onValue)
+		accessor.writeValue(null)
+		accessor.setDisabledState(true)
+
+		fixture.detectChanges()
+		host.ctrl.events.off('change:value', onValue)
+
+		expect(host.ctrl.value).toBe('')
+		expect(host.ctrl.disabled).toBe(false)
+	})
+
 	it('handles delayed registration inside an NgForm and delivers user edits once', async () => {
 		const fixture = TestBed.createComponent(NamedModelHost)
 		const host = fixture.componentInstance
