@@ -4,14 +4,19 @@ import {
 	EventEmitter,
 	forwardRef,
 	inject,
+	Injector,
 	type OnDestroy,
 } from '@angular/core'
-import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from '@angular/forms'
+import { NG_VALUE_ACCESSOR, NgModel, type ControlValueAccessor } from '@angular/forms'
 import type { TBinding } from './useAdapter'
 
+type TFormInputs = { value?: unknown; disabled?: boolean }
+type TFormWrite = { inputs: TFormInputs; silent: boolean }
+
+const NO_MODEL = Symbol('No pending ngModel input')
 const initializing = new WeakSet<ValueAccessorDirective>()
 
-/** Whether the directive is applying initial form writes before `registerOnChange`. */
+/** Whether the directive is applying an initial form write. */
 export function isFormInitializing(accessor: ValueAccessorDirective | null): boolean {
 	return accessor !== null && initializing.has(accessor)
 }
@@ -28,9 +33,11 @@ export function isFormInitializing(accessor: ValueAccessorDirective | null): boo
 })
 export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	private readonly _host = inject<ElementRef<Element>>(ElementRef).nativeElement
+	private readonly _injector = inject(Injector)
 	private _binding?: Pick<TBinding, 'syncInputs' | 'syncEvents' | 'resetInputs'>
-	private _pending: Record<string, unknown> = {}
-	private _writing = 0
+	private _pending: TFormInputs = {}
+	private _writes?: TFormWrite[]
+	private _pendingModel: unknown = NO_MODEL
 	private _onChange?: (value: unknown) => void
 	private _onTouched = () => {}
 	private _stop?: () => void
@@ -43,19 +50,35 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	connect(binding: Pick<TBinding, 'syncInputs' | 'syncEvents' | 'resetInputs'>): void {
 		this._binding = binding
 
-		this._flush()
+		const pending = this._pending
+		this._pending = {}
+
+		// Read the first template input before NgForm can defer registration.
+		// NgModel injects this accessor, so it cannot be resolved in the constructor.
+		const model = this._injector.get(NgModel, null, { self: true })
+		if (model) {
+			this._pendingModel = model.model
+			delete pending.value
+		}
+
+		if ('value' in pending || 'disabled' in pending) this._write(pending, true)
+
 		this._listen()
 	}
 
 	writeValue(value: unknown): void {
-		// null is Angular's reset sentinel; undefined resets the descriptor to its default.
-		this._pending['value'] = value ?? undefined
-		this._flush()
+		// NgModel registers with a placeholder. Reactive forms register with the real value.
+		if (!this._onChange && this._pendingModel !== NO_MODEL) return
+
+		// A different programmatic write can precede the asynchronous template input.
+		const initial = Object.is(value, this._pendingModel)
+		if (initial) this._pendingModel = NO_MODEL
+
+		this._write({ value: value ?? undefined }, initial || !this._onChange)
 	}
 
 	setDisabledState(disabled: boolean): void {
-		this._pending['disabled'] = disabled
-		this._flush()
+		this._write({ disabled }, !this._onChange)
 	}
 
 	registerOnChange(fn: (value: unknown) => void): void {
@@ -80,40 +103,38 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 		this._stop?.()
 	}
 
-	/** Drains pending form commands sequentially so nested writes apply after the active batch. */
-	private _flush(): void {
-		if (!this._binding || this._writing > 0 || Object.keys(this._pending).length === 0) return
+	private _write(inputs: TFormInputs, silent: boolean): void {
+		if (!this._binding) {
+			Object.assign(this._pending, inputs)
+			return
+		}
 
-		this._writing++
+		// Only inputs received before connection can be merged. A setter can
+		// issue multiple commands that must run in order after the current write.
+		const command = { inputs, silent }
+		if (this._writes) {
+			this._writes.push(command)
+			return
+		}
+
+		this._writes = [command]
 
 		try {
-			while (Object.keys(this._pending).length > 0) {
-				const inputs = this._pending
-				this._pending = {}
+			for (const { inputs: next, silent: initializingWrite } of this._writes) {
+				if (initializingWrite) initializing.add(this)
+				else initializing.delete(this)
 
-				// Angular's setUpControlValueAccessor writes initial value and disabled
-				// before calling registerOnChange; keep template outputs silent during it.
-				const silent = !this._onChange
-				if (silent) initializing.add(this)
+				if ('value' in next && next.value === undefined) {
+					this._binding.resetInputs(['value'])
 
-				try {
-					// A form reset is an explicit command even when no value was previously bound.
-					// Sending undefined through the input delta as well would reset the same line twice.
-					if (Object.hasOwn(inputs, 'value') && inputs['value'] === undefined) {
-						this._binding.resetInputs(['value'])
-
-						if (Object.hasOwn(inputs, 'disabled')) {
-							this._binding.syncInputs({ disabled: inputs['disabled'] })
-						}
-					} else {
-						this._binding.syncInputs(inputs)
-					}
-				} finally {
-					if (silent) initializing.delete(this)
+					if ('disabled' in next) this._binding.syncInputs({ disabled: next.disabled })
+				} else {
+					this._binding.syncInputs(next)
 				}
 			}
 		} finally {
-			this._writing--
+			initializing.delete(this)
+			this._writes = undefined
 		}
 	}
 
@@ -122,7 +143,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 
 		const emitter = new EventEmitter<unknown>()
 		const subscription = emitter.subscribe((value: unknown) => {
-			if (!this._writing) this._onChange?.(value)
+			if (!this._writes) this._onChange?.(value)
 		})
 		const blur = new EventEmitter<unknown>()
 		const blurSubscription = blur.subscribe((event: unknown) => {

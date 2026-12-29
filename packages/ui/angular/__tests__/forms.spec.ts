@@ -865,6 +865,31 @@ describe('initial form writes', () => {
 		expect(write.mock.calls).toEqual([['']])
 	})
 
+	it('delivers a reset and the following write from the same output handler in order', () => {
+		const fixture = TestBed.createComponent(InitialNullGroupHost)
+		const host = fixture.componentInstance
+		const control = host.form.controls.note
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+
+		fixture.detectChanges()
+		write.mockClear()
+
+		const textarea = fixture.debugElement.query(By.directive(angular.TTextareaComponent))
+		const component = textarea.injector.get(angular.TTextareaComponent)
+		component.valueChange.subscribe((value) => {
+			if (value !== 'outer') return
+
+			control.reset()
+			control.setValue('last')
+		})
+
+		control.setValue('outer')
+
+		expect(write.mock.calls).toEqual([['outer'], [''], ['last']])
+		expect(host.valueChanges).toEqual(['outer', '', 'last'])
+		expect(host.ctrl.value).toBe('last')
+	})
+
 	it('applies a nested post-registration write after an initial flush finishes', () => {
 		const fixture = TestBed.createComponent(EarlyWritesOwnHost)
 		const host = fixture.componentInstance
@@ -944,6 +969,54 @@ describe('initial form writes', () => {
 		expect(write.mock.calls).toEqual([['old'], ['new']])
 	})
 
+	it.each(['initial', 'stale', null])('applies ngModel %s once', async (value) => {
+		const fixture = TestBed.createComponent(InitialModelOutputHost)
+		const host = fixture.componentInstance
+		const write = vi.spyOn(host.ctrl, 'value', 'set')
+		host.value.set(value)
+
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(write.mock.calls).toEqual([[value ?? '']])
+		expect(host.valueChanges).toEqual([])
+
+		host.value.set('updated')
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(host.valueChanges).toEqual(['updated'])
+	})
+
+	it('silences only the first of two ngModel inputs before NgForm registration', async () => {
+		const fixture = TestBed.createComponent(NamedModelHost)
+		const host = fixture.componentInstance
+
+		fixture.detectChanges()
+		host.value.set('second')
+		fixture.detectChanges()
+		await fixture.whenStable()
+
+		expect(host.changes).toEqual(['second'])
+	})
+
+	it('keeps programmatic writes visible while the initial ngModel input is pending', async () => {
+		const fixture = TestBed.createComponent(InitialModelOutputHost)
+		const host = fixture.componentInstance
+		const model = fixture.debugElement.query(By.directive(NgModel)).injector.get(NgModel)
+
+		fixture.detectChanges()
+		model.control.setValue('intermediate', { emitViewToModelChange: false })
+
+		expect(host.ctrl.value).toBe('intermediate')
+		expect(host.valueChanges).toEqual(['intermediate'])
+
+		await fixture.whenStable()
+
+		expect(host.ctrl.value).toBe('initial')
+		expect(host.valueChanges).toEqual(['intermediate'])
+	})
+
 	it('handles delayed registration inside an NgForm and delivers user edits once', async () => {
 		const fixture = TestBed.createComponent(NamedModelHost)
 		const host = fixture.componentInstance
@@ -961,15 +1034,14 @@ describe('initial form writes', () => {
 
 		expect(field.value).toBe('initial')
 		expect(onChange).not.toHaveBeenCalled()
-		// NgModel delivers its bound value asynchronously after control registration.
-		expect(host.changes).toEqual(['initial'])
+		expect(host.changes).toEqual([])
 
 		field.value = 'typed'
 		field.dispatchEvent(new Event('input', { bubbles: true }))
 
 		expect(host.value()).toBe('typed')
 		expect(onChange).toHaveBeenCalledExactlyOnceWith('typed')
-		expect(host.changes).toEqual(['initial', 'typed'])
+		expect(host.changes).toEqual(['typed'])
 	})
 
 	it('handles post-connect writes, disabled toggle, first user change and reset with ngModel', async () => {
@@ -985,7 +1057,7 @@ describe('initial form writes', () => {
 		expect(onChange).not.toHaveBeenCalled()
 		expect(host.ctrl.value).toBe('initial')
 		expect(host.value()).toBe('initial')
-		expect(host.valueChanges).toEqual(['initial'])
+		expect(host.valueChanges).toEqual([])
 
 		const control = model.control
 		const controlChanges: unknown[] = []
@@ -1000,7 +1072,7 @@ describe('initial form writes', () => {
 
 		expect(host.value()).toBe('typed')
 		expect(onChange).toHaveBeenCalledExactlyOnceWith('typed')
-		expect(host.valueChanges).toEqual(['initial', 'typed'])
+		expect(host.valueChanges).toEqual(['typed'])
 		expect(controlChanges).toEqual(['typed'])
 
 		control.disable()

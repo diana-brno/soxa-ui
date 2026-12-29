@@ -3,4 +3,4 @@
 '@soxa-ui/angular': patch
 ---
 
-Add `TInputPort.reset` so explicit input resets clear stored input memory, and route Angular form resets through `resetInputs` once per command without duplicating writes through `syncInputs`.
+Add `TInputPort.reset` to clear stored input values when restoring descriptor defaults. Angular Forms now applies the initial `ngModel` value without a spurious `valueChange`, resets each value once per command, and preserves nested writes in order.
