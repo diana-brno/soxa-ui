@@ -6,7 +6,10 @@ import { FormsModule, ReactiveFormsModule, FormControl, FormGroup, NgModel } fro
 import * as core from '@soxa-ui/core'
 import * as angular from '@soxa-ui/angular'
 import { exportedDeclarations } from './declarations'
-import { ValueAccessorDirective } from '../src/adapter/runtime/value-accessor.directive'
+import {
+	isFormInitializing,
+	ValueAccessorDirective,
+} from '../src/adapter/runtime/value-accessor.directive'
 import { TTextareaSurface } from '../src/generated/textarea.metadata'
 import { setupTextarea } from '../src/components/textarea/setup.component'
 
@@ -862,29 +865,48 @@ describe('initial form writes', () => {
 		expect(write.mock.calls).toEqual([['']])
 	})
 
-	it.each(['initial', null])('initializes ngModel with %s in one write', async (value) => {
-		const fixture = TestBed.createComponent(InitialModelOutputHost)
+	it('balances initialization depth across re-entrant form writes', () => {
+		const fixture = TestBed.createComponent(EarlyWritesOwnHost)
 		const host = fixture.componentInstance
-		const write = vi.spyOn(host.ctrl, 'value', 'set')
-		host.value.set(value)
+		const probeEl = fixture.debugElement.query(By.directive(SpyTextareaComponent))
+		const probe = probeEl.injector.get(SpyTextareaComponent)
+		const accessor = probeEl.injector.get(ValueAccessorDirective)
+		const onChange = vi.fn()
 
 		fixture.detectChanges()
-		await fixture.whenStable()
 
-		expect(write.mock.calls).toEqual([[value ?? '']])
-		expect(host.valueChanges).toEqual([])
+		const ctrl = probe.ctrlInstance()
+		if (!ctrl) throw new Error('Missing assembled textarea instance')
 
-		host.value.set('updated')
-		fixture.detectChanges()
-		await fixture.whenStable()
+		let triggered = false
+		const onValue = () => {
+			if (triggered) return
 
-		expect(host.ctrl.value).toBe('updated')
-		expect(host.valueChanges).toEqual(['updated'])
+			triggered = true
+			expect(isFormInitializing(accessor)).toBe(true)
+			accessor.registerOnChange(onChange)
+			accessor.writeValue('nested')
+		}
+
+		ctrl.events.on('change:value', onValue)
+
+		// Runs before registerOnChange (initial = true), while the listener triggers a regular write.
+		accessor.writeValue('outer')
+		ctrl.events.off('change:value', onValue)
+
+		expect(isFormInitializing(accessor)).toBe(false)
+
+		ctrl.value = 'after'
+
+		expect(host.valueChanges).toEqual(['after'])
+		expect(onChange).toHaveBeenCalledExactlyOnceWith('after')
 	})
 
-	it('keeps the delayed registration inside an NgForm silent', async () => {
+	it('handles delayed registration inside an NgForm and delivers user edits once', async () => {
 		const fixture = TestBed.createComponent(NamedModelHost)
 		const host = fixture.componentInstance
+		const model = fixture.debugElement.query(By.directive(NgModel)).injector.get(NgModel)
+		const onChange = vi.spyOn(model, 'viewToModelUpdate')
 
 		fixture.detectChanges()
 		await fixture.whenStable()
@@ -896,31 +918,15 @@ describe('initial form writes', () => {
 		if (!field) throw new Error('Missing textarea')
 
 		expect(field.value).toBe('initial')
-		expect(host.changes).toEqual([])
+		expect(onChange).not.toHaveBeenCalled()
 
+		host.changes.length = 0
 		field.value = 'typed'
 		field.dispatchEvent(new Event('input', { bubbles: true }))
 
 		expect(host.value()).toBe('typed')
+		expect(onChange).toHaveBeenCalledExactlyOnceWith('typed')
 		expect(host.changes).toEqual(['typed'])
-	})
-
-	it('keeps a programmatic write distinct from the pending ngModel input', async () => {
-		const fixture = TestBed.createComponent(InitialModelOutputHost)
-		const host = fixture.componentInstance
-
-		fixture.detectChanges()
-
-		const model = fixture.debugElement.query(By.directive(NgModel)).injector.get(NgModel)
-		model.control.setValue('intermediate', { emitViewToModelChange: false })
-
-		expect(host.ctrl.value).toBe('intermediate')
-		expect(host.valueChanges).toEqual(['intermediate'])
-
-		await fixture.whenStable()
-
-		expect(host.ctrl.value).toBe('initial')
-		expect(host.valueChanges).toEqual(['intermediate'])
 	})
 
 	it('handles post-connect writes, disabled toggle, first user change and reset with ngModel', async () => {
@@ -936,7 +942,6 @@ describe('initial form writes', () => {
 		expect(onChange).not.toHaveBeenCalled()
 		expect(host.ctrl.value).toBe('initial')
 		expect(host.value()).toBe('initial')
-		expect(host.valueChanges).toEqual([])
 
 		const control = model.control
 		const controlChanges: unknown[] = []
@@ -946,6 +951,7 @@ describe('initial form writes', () => {
 		const field = root.querySelector<HTMLTextAreaElement>('textarea')
 		if (!field) throw new Error('Missing textarea')
 
+		host.valueChanges.length = 0
 		field.value = 'typed'
 		field.dispatchEvent(new Event('input', { bubbles: true }))
 

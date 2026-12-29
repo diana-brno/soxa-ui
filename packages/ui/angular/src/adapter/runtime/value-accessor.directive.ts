@@ -4,17 +4,16 @@ import {
 	EventEmitter,
 	forwardRef,
 	inject,
-	Injector,
 	type OnDestroy,
 } from '@angular/core'
-import { NG_VALUE_ACCESSOR, NgModel, type ControlValueAccessor } from '@angular/forms'
+import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from '@angular/forms'
 import type { TBinding } from './useAdapter'
 
-const initializing = new WeakSet<ValueAccessorDirective>()
+const initializing = new WeakMap<ValueAccessorDirective, number>()
 
-/** Whether the directive is applying the form's initial inputs. */
+/** Whether the directive is applying initial form writes before `registerOnChange`. */
 export function isFormInitializing(accessor: ValueAccessorDirective | null): boolean {
-	return accessor !== null && initializing.has(accessor)
+	return accessor !== null && (initializing.get(accessor) ?? 0) > 0
 }
 
 /** One forms bridge for every descriptor with a writable value model. */
@@ -29,16 +28,14 @@ export function isFormInitializing(accessor: ValueAccessorDirective | null): boo
 })
 export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	private readonly _host = inject<ElementRef<Element>>(ElementRef).nativeElement
-	private readonly _injector = inject(Injector)
 	private _binding?: Pick<TBinding, 'syncInputs' | 'syncEvents' | 'resetInputs'>
 	private _pending: Record<string, unknown> = {}
-	private _initialModel?: { value: unknown }
 	private _writing = 0
 	private _onChange?: (value: unknown) => void
 	private _onTouched = () => {}
 	private _stop?: () => void
 
-	/** The latest form inputs waiting for the component binding. */
+	/** Pending form writes queued before `connect()` attaches the binding. */
 	initialInputs(): Record<string, unknown> {
 		return this._pending
 	}
@@ -51,24 +48,9 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	}
 
 	writeValue(value: unknown): void {
-		if (!this._onChange) {
-			// NgModel injects this accessor, so resolve it only when Forms starts writing.
-			const model = this._injector.get(NgModel, null, { self: true })
-
-			// Its new FormControl carries a placeholder. The bound input arrives after
-			// registration, and other control writes can arrive in between.
-			if (model) {
-				this._initialModel = { value: model.model }
-				return
-			}
-		}
-
-		const model = this._initialModel
-		const initial = model !== undefined && Object.is(value, model.value)
-		if (initial) this._initialModel = undefined
-
+		// null is Angular's reset sentinel; undefined resets the descriptor to its default.
 		this._pending['value'] = value ?? undefined
-		this._flush(!this._onChange || initial)
+		this._flush(!this._onChange)
 	}
 
 	setDisabledState(disabled: boolean): void {
@@ -98,7 +80,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 		this._stop?.()
 	}
 
-	/** Consume each pending input once, before a setter can trigger another form write. */
+	/** Consumes each pending input once, before a setter can trigger another form write. */
 	private _flush(initial: boolean): void {
 		if (!this._binding) return
 
@@ -107,7 +89,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 
 		this._pending = {}
 		this._writing++
-		if (initial) initializing.add(this)
+		if (initial) initializing.set(this, (initializing.get(this) ?? 0) + 1)
 
 		try {
 			// A form reset is an explicit command even when no value was previously bound.
@@ -123,7 +105,13 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 			}
 		} finally {
 			this._writing--
-			if (initial && this._writing === 0) initializing.delete(this)
+
+			if (initial) {
+				const depth = (initializing.get(this) ?? 1) - 1
+
+				if (depth > 0) initializing.set(this, depth)
+				else initializing.delete(this)
+			}
 		}
 	}
 

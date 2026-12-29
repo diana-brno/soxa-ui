@@ -188,9 +188,7 @@ function useExchange<C extends IComponentContract>(
 		},
 
 		resetInputs(names: readonly string[]): void {
-			for (const line of binding.lines) {
-				if (names.includes(line.name)) line.reset(binding.owners)
-			}
+			binding.inputs.reset(names)
 		},
 
 		// The emitter is looked up on every event: the output's first read

@@ -780,6 +780,30 @@ describe('связка · снятый проп', () => {
 
 		expect(aria.label).toBe('Открыть')
 	})
+
+	it('reset restores an unset prop on an external ctrl without touching other props', () => {
+		const ctrl = new TButton({ text: 'stale', tag: 'a' })
+		const { binding } = bindButton(ctrl)
+
+		binding.inputs.reset(['text'])
+
+		expect(ctrl.text).toBe('')
+		expect(ctrl.tag).toBe('a')
+	})
+
+	it('reset clears stored input memory so a following undefined delta is a no-op', () => {
+		const { ctrl, binding } = bindButton()
+		const write = vi.spyOn(ctrl, 'text', 'set')
+
+		binding.inputs.delta({ text: 'saved' })
+		write.mockClear()
+
+		binding.inputs.reset(['text'])
+		binding.inputs.delta({ text: undefined })
+
+		expect(ctrl.text).toBe('')
+		expect(write.mock.calls).toEqual([['']])
+	})
 })
 
 /**
