@@ -131,6 +131,7 @@ import {
 	toRootLayout,
 	toWrappedRootProps,
 } from '../src/adapter/common/root'
+import { toRootProps, useSetupFrame } from '../src/authoring'
 import { find, mount, nextFrame, track } from './mount'
 
 /** Общие пропсы строки таблицы: направление и колбэк готовности есть у всех. */
@@ -1207,5 +1208,54 @@ describe('раскладка корня: стиль-выход компонен�
 		// `z-index` → `zIndex`, как у плагина: к числу под незнакомым именем
 		// React дописал бы `px`
 		expect(root().style.zIndex).toBe('3')
+	})
+})
+
+describe('раскладка корня: пустое значение стиля компонента', () => {
+	function Panel({ width, style }: { width: string; style?: FrameProps['style'] }) {
+		const { ref, state, forwardProps } = useSetupFrame({ width: 320, visible: true, style })
+
+		return <div {...toRootProps(ref, state, [], forwardProps, { width })} />
+	}
+
+	it('пустой выход компонента возвращает ширину раскладки на том же узле', () => {
+		const { root, render } = mount(<Panel width="50%" />)
+		const panel = root()
+
+		expect(panel.style.width).toBe('50%')
+
+		render(<Panel width="" />)
+
+		expect(root()).toBe(panel)
+		expect(panel.style.width).toBe('320px')
+	})
+
+	it('непустой выход и явный 0 перекрывают раскладку', () => {
+		expect(
+			toRootLayout({ layout_styles: { width: '320px' } }, {}, { width: '50%' }).style,
+		).toEqual({ width: '50%' })
+		expect(
+			toRootLayout({ layout_styles: { 'z-index': 5 } }, {}, { 'z-index': 0 }).style,
+		).toEqual({ zIndex: 0 })
+	})
+
+	it('пользовательское свойство раскладки сохраняется при пустом выходе', () => {
+		const layout = toRootLayout(
+			{ layout_styles: { '--so-dialog-width': '320px' } },
+			{},
+			{ '--so-dialog-width': '' },
+		)
+
+		expect(layout.style).toEqual({ '--so-dialog-width': '320px' })
+	})
+
+	it('потребитель может очистить ширину и вернуть раскладку, сняв свой стиль', () => {
+		const { root, render } = mount(<Panel width="" style={{ width: '' }} />)
+
+		expect(root().style.width).toBe('')
+
+		render(<Panel width="" />)
+
+		expect(root().style.width).toBe('320px')
 	})
 })

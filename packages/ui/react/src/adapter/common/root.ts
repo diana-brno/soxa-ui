@@ -55,28 +55,45 @@ function toStyleName(name: string): string {
 	return name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())
 }
 
-/** Стиль плагинов и ядра — в объект стиля React. */
+function assignStyle(
+	target: Record<string, string | number>,
+	styles: TRootStyle | undefined,
+	skipEmpty: boolean,
+): void {
+	if (!styles) return
+
+	for (const [name, value] of Object.entries(styles)) {
+		if (skipEmpty && value === '') continue
+
+		target[toStyleName(name)] = value
+	}
+}
+
+/** Converts CSS names to React style keys, preserving explicit resets. */
 export function toReactStyle(styles: TRootStyle | undefined): Record<string, string | number> {
 	const result: Record<string, string | number> = {}
 
-	for (const [name, value] of Object.entries(styles ?? {})) {
-		result[toStyleName(name)] = value
-	}
+	assignStyle(result, styles, false)
 
 	return result
 }
 
-/** Класс и стиль корня; `style` — стиль-выход самого компонента (`fractionStyle`). */
+/**
+ * Empty component values fall back to layout. Layout and consumer styles
+ * can explicitly reset a property, including a custom tag's default size.
+ */
 export function toRootLayout(
 	state: TRootState,
 	forward: TRootForward,
 	style?: TRootStyle,
 ): TRootLayout {
+	const merged = toReactStyle(state.layout_styles)
+	assignStyle(merged, style, true)
+
 	return {
 		className: [state.classes?.join(' '), forward.className].filter(Boolean).join(' '),
 		style: {
-			...toReactStyle(state.layout_styles),
-			...toReactStyle(style),
+			...merged,
 			...(state.order !== undefined ? { order: state.order } : undefined),
 			...forward.style,
 			...(state.visible === false ? HIDDEN : undefined),

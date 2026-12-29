@@ -84,6 +84,21 @@ describe('Icon · тег-компонент', () => {
 		expect(svg.style.width).toBe('16px')
 	})
 
+	it('снятие ширины возвращает размер темы даже у тега со своей шириной', () => {
+		function SizedGlyph({ style, ...props }: SVGProps<SVGSVGElement>) {
+			return <svg {...props} style={{ width: '24px', ...style }} />
+		}
+
+		const { container, render } = mount(<Icon tag={SizedGlyph} width={32} />)
+		const svg = find(container, 'svg', SVGSVGElement)
+
+		expect(svg.style.width).toBe('32px')
+
+		render(<Icon tag={SizedGlyph} />)
+
+		expect(svg.style.width).toBe('')
+	})
+
 	it('получает ref: ready приходит с его корнем', async () => {
 		const onElementReady = vi.fn()
 		const { container } = mount(<Icon tag={Glyph} onElementReady={onElementReady} />)
