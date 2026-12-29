@@ -46,10 +46,6 @@ function has(props: object, line: TLine): boolean {
 export class TInputPort {
 	/** Последнее, что задал фреймворк, по линиям. */
 	private readonly _given: unknown[]
-	private _depth = 0
-	private _epoch = 0
-	/** Last write epoch per line; allocated only while a nested write runs inside another. */
-	private _written?: number[]
 
 	/**
 	 * Начальные значения — записываемым линиям участников из пропсов сборки, тем
@@ -81,19 +77,12 @@ export class TInputPort {
 
 	/** Полный набор на каждом проходе: React, Solid, Svelte, Vue. В ядро уходит только то, что фреймворк сменил. */
 	full(props: object): void {
-		this._run((epoch) => {
-			for (let index = 0; index < this._lines.length; index++) {
-				if (this._superseded(index, epoch)) continue
+		for (let index = 0; index < this._lines.length; index++) {
+			const line = this._lines[index]
+			const value = pick(props, line)
 
-				const line = this._lines[index]
-				const value = pick(props, line)
-
-				if (this._take(index, value)) {
-					this._mark(index, epoch)
-					line.accept(this._owners, value)
-				}
-			}
-		})
+			if (this._take(index, value)) line.accept(this._owners, value)
+		}
 	}
 
 	/**
@@ -104,20 +93,15 @@ export class TInputPort {
 	 * командой не является.
 	 */
 	delta(changes: object): void {
-		this._run((epoch) => {
-			for (let index = 0; index < this._lines.length; index++) {
-				const line = this._lines[index]
+		for (let index = 0; index < this._lines.length; index++) {
+			const line = this._lines[index]
 
-				if (!has(changes, line) || this._superseded(index, epoch)) continue
+			if (!has(changes, line)) continue
 
-				const value = pick(changes, line)
+			const value = pick(changes, line)
 
-				if (this._take(index, value) || value !== undefined) {
-					this._mark(index, epoch)
-					line.accept(this._owners, value)
-				}
-			}
-		})
+			if (this._take(index, value) || value !== undefined) line.accept(this._owners, value)
+		}
 	}
 
 	/**
@@ -126,44 +110,14 @@ export class TInputPort {
 	 * even when the framework has never provided that input before.
 	 */
 	reset(names: readonly string[]): void {
-		this._run((epoch) => {
-			for (let index = 0; index < this._lines.length; index++) {
-				const line = this._lines[index]
+		for (let index = 0; index < this._lines.length; index++) {
+			const line = this._lines[index]
 
-				if (!names.includes(line.name) || this._superseded(index, epoch)) continue
+			if (!names.includes(line.name)) continue
 
-				this._given[index] = undefined
-				this._mark(index, epoch)
-				line.reset(this._owners)
-			}
-		})
-	}
-
-	/** Runs a write pass with its own epoch so outer passes skip lines written by nested calls. */
-	private _run(work: (epoch: number) => void): void {
-		const epoch = ++this._epoch
-
-		this._depth++
-
-		try {
-			work(epoch)
-		} finally {
-			this._depth--
-
-			if (this._depth === 0) this._written = undefined
+			this._given[index] = undefined
+			line.reset(this._owners)
 		}
-	}
-
-	private _superseded(index: number, epoch: number): boolean {
-		return this._written !== undefined && this._written[index] > epoch
-	}
-
-	private _mark(index: number, epoch: number): void {
-		// Only nested writes can race with an outer pass, so keep the common path allocation-free.
-		if (this._depth <= 1) return
-
-		this._written ??= new Array<number>(this._lines.length).fill(0)
-		this._written[index] = epoch
 	}
 
 	/** Запомнить значение входа: ответ — сменилось ли оно. */

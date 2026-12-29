@@ -9,11 +9,11 @@ import {
 import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from '@angular/forms'
 import type { TBinding } from './useAdapter'
 
-const initializing = new WeakMap<ValueAccessorDirective, number>()
+const initializing = new WeakSet<ValueAccessorDirective>()
 
 /** Whether the directive is applying initial form writes before `registerOnChange`. */
 export function isFormInitializing(accessor: ValueAccessorDirective | null): boolean {
-	return accessor !== null && (initializing.get(accessor) ?? 0) > 0
+	return accessor !== null && initializing.has(accessor)
 }
 
 /** One forms bridge for every descriptor with a writable value model. */
@@ -43,19 +43,19 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	connect(binding: Pick<TBinding, 'syncInputs' | 'syncEvents' | 'resetInputs'>): void {
 		this._binding = binding
 
-		this._flush(true)
+		this._flush()
 		this._listen()
 	}
 
 	writeValue(value: unknown): void {
 		// null is Angular's reset sentinel; undefined resets the descriptor to its default.
 		this._pending['value'] = value ?? undefined
-		this._flush(!this._onChange)
+		this._flush()
 	}
 
 	setDisabledState(disabled: boolean): void {
 		this._pending['disabled'] = disabled
-		this._flush(!this._onChange)
+		this._flush()
 	}
 
 	registerOnChange(fn: (value: unknown) => void): void {
@@ -80,36 +80,40 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 		this._stop?.()
 	}
 
-	/** Consumes pending inputs in order so a nested write supersedes earlier queued keys. */
-	private _flush(initial: boolean): void {
-		if (!this._binding || Object.keys(this._pending).length === 0) return
+	/** Drains pending form commands sequentially so nested writes apply after the active batch. */
+	private _flush(): void {
+		if (!this._binding || this._writing > 0 || Object.keys(this._pending).length === 0) return
 
 		this._writing++
-		if (initial) initializing.set(this, (initializing.get(this) ?? 0) + 1)
 
 		try {
 			while (Object.keys(this._pending).length > 0) {
 				const inputs = this._pending
+				this._pending = {}
 
-				// A form reset is an explicit command even when no value was previously bound.
-				// Leave other queued keys in `_pending` so a nested write during reset replaces them.
-				if (Object.hasOwn(inputs, 'value') && inputs['value'] === undefined) {
-					delete inputs['value']
-					this._binding.resetInputs(['value'])
-				} else {
-					this._pending = {}
-					this._binding.syncInputs(inputs)
+				// Angular's setUpControlValueAccessor writes initial value and disabled
+				// before calling registerOnChange; keep template outputs silent during it.
+				const silent = !this._onChange
+				if (silent) initializing.add(this)
+
+				try {
+					// A form reset is an explicit command even when no value was previously bound.
+					// Sending undefined through the input delta as well would reset the same line twice.
+					if (Object.hasOwn(inputs, 'value') && inputs['value'] === undefined) {
+						this._binding.resetInputs(['value'])
+
+						if (Object.hasOwn(inputs, 'disabled')) {
+							this._binding.syncInputs({ disabled: inputs['disabled'] })
+						}
+					} else {
+						this._binding.syncInputs(inputs)
+					}
+				} finally {
+					if (silent) initializing.delete(this)
 				}
 			}
 		} finally {
 			this._writing--
-
-			if (initial) {
-				const depth = (initializing.get(this) ?? 1) - 1
-
-				if (depth > 0) initializing.set(this, depth)
-				else initializing.delete(this)
-			}
 		}
 	}
 

@@ -7,6 +7,7 @@ compatibility ranges in their manifests.
 
 | Upgrade                                    | Status                                                                  | Guide                                      |
 | ------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------ |
+| Explicit input reset on `TInputPort`       | Compatible setup addition (`TInputPort.reset`); consumers unchanged     | [Guide](./input-port-reset.md)             |
 | Components 1.4.3                           | Optional row hover, panel focus and Angular Forms initialization        | [Upgrade guide](./1.4.3.md)                |
 | Teleported panel focus boundary            | Compatible plugin additions (`TActionPanelPlugin`); consumers unchanged | [Guide](./action-panel-focus.md)           |
 | Components 1.4.2                           | Slider intervals, collections, Angular MenuButton and Vue hydration     | [Upgrade guide](./1.4.2.md)                |

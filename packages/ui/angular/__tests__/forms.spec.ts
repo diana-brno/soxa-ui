@@ -865,7 +865,7 @@ describe('initial form writes', () => {
 		expect(write.mock.calls).toEqual([['']])
 	})
 
-	it('balances initialization depth across re-entrant form writes', () => {
+	it('applies a nested post-registration write after an initial flush finishes', () => {
 		const fixture = TestBed.createComponent(EarlyWritesOwnHost)
 		const host = fixture.componentInstance
 		const probeEl = fixture.debugElement.query(By.directive(SpyTextareaComponent))
@@ -890,7 +890,7 @@ describe('initial form writes', () => {
 
 		ctrl.events.on('change:value', onValue)
 
-		// Runs before registerOnChange (initial = true), while the listener triggers a regular write.
+		// Runs before registerOnChange (silent), while the listener registers and queues a write.
 		accessor.writeValue('outer')
 		ctrl.events.off('change:value', onValue)
 
@@ -898,7 +898,7 @@ describe('initial form writes', () => {
 
 		ctrl.value = 'after'
 
-		expect(host.valueChanges).toEqual(['after'])
+		expect(host.valueChanges).toEqual(['nested', 'after'])
 		expect(onChange).toHaveBeenCalledExactlyOnceWith('after')
 	})
 
@@ -941,7 +941,7 @@ describe('initial form writes', () => {
 
 		expect(host.ctrl.disabled).toBe(true)
 		expect(host.ctrl.value).toBe('new')
-		expect(write.mock.calls).toEqual([['new']])
+		expect(write.mock.calls).toEqual([['old'], ['new']])
 	})
 
 	it('handles delayed registration inside an NgForm and delivers user edits once', async () => {
@@ -961,14 +961,15 @@ describe('initial form writes', () => {
 
 		expect(field.value).toBe('initial')
 		expect(onChange).not.toHaveBeenCalled()
+		// NgModel delivers its bound value asynchronously after control registration.
+		expect(host.changes).toEqual(['initial'])
 
-		host.changes.length = 0
 		field.value = 'typed'
 		field.dispatchEvent(new Event('input', { bubbles: true }))
 
 		expect(host.value()).toBe('typed')
 		expect(onChange).toHaveBeenCalledExactlyOnceWith('typed')
-		expect(host.changes).toEqual(['typed'])
+		expect(host.changes).toEqual(['initial', 'typed'])
 	})
 
 	it('handles post-connect writes, disabled toggle, first user change and reset with ngModel', async () => {
@@ -984,6 +985,7 @@ describe('initial form writes', () => {
 		expect(onChange).not.toHaveBeenCalled()
 		expect(host.ctrl.value).toBe('initial')
 		expect(host.value()).toBe('initial')
+		expect(host.valueChanges).toEqual(['initial'])
 
 		const control = model.control
 		const controlChanges: unknown[] = []
@@ -993,13 +995,12 @@ describe('initial form writes', () => {
 		const field = root.querySelector<HTMLTextAreaElement>('textarea')
 		if (!field) throw new Error('Missing textarea')
 
-		host.valueChanges.length = 0
 		field.value = 'typed'
 		field.dispatchEvent(new Event('input', { bubbles: true }))
 
 		expect(host.value()).toBe('typed')
 		expect(onChange).toHaveBeenCalledExactlyOnceWith('typed')
-		expect(host.valueChanges).toEqual(['typed'])
+		expect(host.valueChanges).toEqual(['initial', 'typed'])
 		expect(controlChanges).toEqual(['typed'])
 
 		control.disable()

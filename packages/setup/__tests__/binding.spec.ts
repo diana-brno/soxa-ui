@@ -804,57 +804,6 @@ describe('связка · снятый проп', () => {
 		expect(ctrl.text).toBe('')
 		expect(write.mock.calls).toEqual([['']])
 	})
-
-	it('outer delta skips a line already written by a nested delta or reset', () => {
-		const { ctrl, binding } = bindButton()
-		const textWrites: string[] = []
-		const write = vi.spyOn(ctrl, 'text', 'set')
-
-		ctrl.events.on('change:disabled', () => {
-			binding.inputs.delta({ text: 'nested' })
-		})
-		ctrl.events.on('change:text', ({ newValue }) => {
-			textWrites.push(newValue)
-		})
-
-		binding.inputs.delta({ disabled: true, text: 'outer' })
-
-		expect(ctrl.disabled).toBe(true)
-		expect(ctrl.text).toBe('nested')
-		expect(textWrites).toEqual(['nested'])
-		expect(write.mock.calls).toEqual([['nested']])
-	})
-
-	it('outer delta skips a line already reset by a nested reset', () => {
-		const ctrl = new TButton({ text: 'stale' })
-		const { binding } = bindButton(ctrl)
-		const write = vi.spyOn(ctrl, 'text', 'set')
-
-		ctrl.events.on('change:disabled', () => {
-			binding.inputs.reset(['text'])
-		})
-
-		binding.inputs.delta({ disabled: true, text: 'outer' })
-
-		expect(ctrl.disabled).toBe(true)
-		expect(ctrl.text).toBe('')
-		expect(write.mock.calls).toEqual([['']])
-	})
-
-	it('outer full skips a line already written by a nested full pass', () => {
-		const { ctrl, binding } = bindButton()
-		const write = vi.spyOn(ctrl, 'text', 'set')
-
-		ctrl.events.on('change:disabled', () => {
-			binding.inputs.full({ disabled: true, text: 'nested' })
-		})
-
-		binding.inputs.full({ disabled: true, text: 'outer' })
-
-		expect(ctrl.disabled).toBe(true)
-		expect(ctrl.text).toBe('nested')
-		expect(write.mock.calls).toEqual([['nested']])
-	})
 })
 
 /**
