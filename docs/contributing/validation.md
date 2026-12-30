@@ -12,7 +12,6 @@ package version or generated library artifact was changed.
 | `node --check tools/contributor-docs/check.mjs`                                         | Pass                                                                                                                         |
 | `npx eslint tools/contributor-docs/check.mjs`                                           | Pass                                                                                                                         |
 | Prettier on contributor docs/tool, modified skill/reference and AI documentation README | Pass                                                                                                                         |
-| `npm run test:ai-docs`                                                                  | 37 passed; existing consumer delivery remains separate                                                                       |
 | `git diff --check`                                                                      | Pass                                                                                                                         |
 
 The walkthrough verifies source completeness, export inventories and generated

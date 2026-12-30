@@ -1,13 +1,61 @@
 {
   "schemaVersion": 1,
-  "scope": "mcp",
+  "scope": "components",
   "packages": [
     {
-      "name": "@soxa-ui/mcp",
-      "version": "0.0.5",
-      "previousVersion": "0.0.4",
-      "scope": "mcp"
+      "name": "@soxa-ui/plugins",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
+    },
+    {
+      "name": "@soxa-ui/setup",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
+    },
+    {
+      "name": "@soxa-ui/angular",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
+    },
+    {
+      "name": "@soxa-ui/react",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
+    },
+    {
+      "name": "@soxa-ui/solid",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
+    },
+    {
+      "name": "@soxa-ui/svelte",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
+    },
+    {
+      "name": "@soxa-ui/vue",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
+    },
+    {
+      "name": "@soxa-ui/webc",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
+    },
+    {
+      "name": "@soxa-ui/core",
+      "version": "1.4.3",
+      "previousVersion": "1.4.2",
+      "scope": "components"
     }
   ],
-  "upgradeGuide": "docs/upgrade/mcp-0.0.5.md"
+  "upgradeGuide": "docs/upgrade/1.4.3.md"
 }

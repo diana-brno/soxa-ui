@@ -32,12 +32,6 @@
       "tarball": "https://registry.npmjs.org/@soxa-ui/icons-material/-/icons-material-0.3.6.tgz"
     },
     {
-      "name": "@soxa-ui/mcp",
-      "version": "0.0.5",
-      "integrity": "sha512-5xgda1jROAlgI92ICqFx2aR8MZER4bc4CLwX8pErGCE0ihRb9YHd3iYCtW2jnNFR5ikbTttkU7gKeLBVPkUsEA==",
-      "tarball": "https://registry.npmjs.org/@soxa-ui/mcp/-/mcp-0.0.5.tgz"
-    },
-    {
       "name": "@soxa-ui/plugins",
       "version": "1.4.3",
       "integrity": "sha512-F+TNuDblGPFFgp2Poy0y/1mszN69qhVNKai4Jc826+W91yRUAQRA+i2RH6UO+fdg9/VHLGruny+iM9KlkeREqw==",

@@ -22,6 +22,7 @@ import {
 	libraryLines,
 	libraryNamesOf,
 	lockProblems,
+	rejectedNumericText,
 	withRegistry,
 	withLibrarySpecs,
 } from './install-smoke.ts'
@@ -287,6 +288,23 @@ async function script(name: string, cwd: string): Promise<void> {
 	}
 }
 
+/** Mutate only the installed fixture. A failed baseline cannot count as a rejected prop. */
+async function rejectNumericText(cwd: string, entry: string): Promise<void> {
+	const file = join(cwd, entry)
+	const original = readFileSync(file, 'utf8')
+	const invalid = original.replace('text="Open dialog"', 'text={42}')
+	if (original === invalid) throw new Error('Missing Svelte Button fixture')
+
+	try {
+		writeFileSync(file, invalid)
+		const { code, output } = await run('npm run typecheck', cwd)
+		if (!rejectedNumericText(code, output))
+			throw new Error('Expected svelte-check to reject numeric Button text')
+	} finally {
+		writeFileSync(file, original)
+	}
+}
+
 /** The install: npm resolves the tree, and the tree is checked. */
 async function install(cwd: string, closure: readonly string[], source: TSource): Promise<void> {
 	const command =
@@ -499,7 +517,7 @@ async function browse(project: TProject, cwd: string): Promise<void> {
 		const problems =
 			project.name === 'vue-tailwind'
 				? await tailwindPageProblems(serving.url)
-				: await pageProblems(serving.url, project.serve.kind === 'server')
+				: await pageProblems(serving.url, project.serve.kind === 'server', project.name)
 
 		if (problems.length > 0) {
 			throw new Error(`страница в Chromium:\n${problems.join('\n')}`)
@@ -532,7 +550,12 @@ async function check(
 		return failures
 	}
 
-	await attempt(failures, () => script('typecheck', cwd))
+	if (await attempt(failures, () => script('typecheck', cwd))) {
+		if (project.name === 'svelte')
+			await attempt(failures, () => rejectNumericText(cwd, 'src/App.svelte'))
+		if (project.name === 'sveltekit')
+			await attempt(failures, () => rejectNumericText(cwd, 'src/routes/+page.svelte'))
+	}
 
 	if (await attempt(failures, () => script('build', cwd))) {
 		await attempt(failures, () => browse(project, cwd))

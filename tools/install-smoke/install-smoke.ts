@@ -266,6 +266,17 @@ const WARNING = /warn|\(!\)|▲/i
 /** Colors of a terminal: the tools color their output, and a color code splits words. */
 const COLOR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 
+/** svelte-check highlights the prop separately from its value in CI. */
+export function rejectedNumericText(code: number, output: string): boolean {
+	const diagnostic = output.replace(COLOR, '')
+
+	return (
+		code !== 0 &&
+		/number.*not assignable.*string/i.test(diagnostic) &&
+		diagnostic.includes('text={42}')
+	)
+}
+
 /**
  * Lines of a tool's output that report on the library: a path inside an
  * installed package — a module the bundler or the compiler of a framework

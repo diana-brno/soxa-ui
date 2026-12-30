@@ -47,10 +47,6 @@ compatibility ranges in their manifests.
 | Components 0.6.0 to 1.0.0                  | Stable 1.0 release                                                      | [Upgrade instructions](./1.0.0.md)         |
 | Components and themes 0.5.0 to 0.6.0       | Release line                                                            | [Upgrade instructions](./0.6.0.md)         |
 | Components 0.4.2 and themes 0.4.1 to 0.5.0 | Release line; install after npm publication                             | [Upgrade instructions](./0.5.0.md)         |
-| MCP 0.0.4 to 0.0.5                         | Adds Soxa UI 1.4.3 documentation and a Vue ListBox hover example        | [MCP upgrade instructions](./mcp-0.0.5.md) |
-| MCP 0.0.3 to 0.0.4                         | Adds Soxa UI 1.4.2 documentation and a Vue Slider example               | [MCP upgrade instructions](./mcp-0.0.4.md) |
-| MCP 0.0.2 to 0.0.3                         | Adds Soxa UI 1.0.0 documentation                                        | [MCP upgrade instructions](./mcp-0.0.3.md) |
-| MCP 0.0.1 to 0.0.2                         | Adds Soxa UI 0.6.0 documentation                                        | [MCP upgrade instructions](./mcp-0.0.2.md) |
 | PinInput                                   | Optional after publication                                              | [PinInput adoption](./pin-input.md)        |
 | FileUpload                                 | Optional after publication                                              | [FileUpload adoption](./file-upload.md)    |
 | Splitter grip appearance                   | Required when migrating from the `thumb` prop                           | [Splitter view](./splitter-view.md)        |
