@@ -1,5 +1,4 @@
 ---
-'@soxa-ui/mcp': patch
 ---
 
-Clarify exact version selection, pagination and parent-scoped example discovery for MCP clients.
+Move the standalone documentation server and consumer tooling out of the library workspace.

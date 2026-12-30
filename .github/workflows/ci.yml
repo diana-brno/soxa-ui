@@ -40,8 +40,6 @@ jobs:
           npm run test:release-notes
           npm run test:release-plan
           npm run test:compatibility
-          npm run test:ai-docs
-          npm run check:skill
           npm run test:api-docs
           npm run typecheck:api-docs
           npm run check:api-docs
@@ -51,35 +49,6 @@ jobs:
           npm run test:setup
           npm run test:plugins
           npm run test:theme
-
-  ai-docs:
-    name: AI Docs - published ${{ matrix.version }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ['0.3.0', '0.4.1', '0.4.2']
-    env:
-      SOXA_DOCS_VERSION: ${{ matrix.version }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run check:ai-docs
-      - run: npm run check:ai-docs:mcp
-      - run: npm run check:ai-docs:react
-      - run: npm run check:ai-docs:angular
-      - run: npm run check:ai-docs:solid
-      - run: npm run check:ai-docs:webc
-      - run: npm run check:ai-docs:recipes
-      - if: matrix.version != '0.3.0'
-        run: npm run check:ai-docs:svelte
 
   cli-package:
     name: CLI package - ${{ matrix.os }} / Node ${{ matrix.node }}
@@ -110,48 +79,6 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run check:cli-consumers -- --local
-
-  mcp-package:
-    name: MCP package - ${{ matrix.os }} / Node ${{ matrix.node }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, node: '22.12.0' }
-          - { os: ubuntu-latest, node: '24' }
-          - { os: windows-latest, node: '24' }
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run build:mcp
-      - run: npm run check:mcp-package
-      - run: npm run check:mcp-index
-      - if: matrix.os == 'ubuntu-latest' && matrix.node == '24'
-        run: npm run pack:mcp-index
-
-  ai-docs-svelte-development:
-    name: AI Docs - Svelte development tarballs
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run build
-      - run: npm run check:ai-docs:svelte:development -- --skip-build
 
   # The matrix key isn't `adapter`: under that name the guard of tools/min-peers
   # (`workspace.spec.ts`) reads the matrix of lower bounds.
