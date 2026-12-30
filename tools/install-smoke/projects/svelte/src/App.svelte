@@ -1,8 +1,13 @@
 <script lang="ts">
-	import type { ComponentProps } from 'svelte'
+	import { onMount, type ComponentProps } from 'svelte'
 	import { Button, DatePicker, Dialog, Input, Select, Table } from '@soxa-ui/svelte'
 
 	let open = $state(false)
+	let mounted = $state(false)
+
+	onMount(() => {
+		mounted = true
+	})
 
 	const cities = [
 		{ value: 'kzn', text: 'Kazan' },
@@ -23,7 +28,7 @@
 	void typed
 </script>
 
-<main>
+<main data-svelte-smoke data-mounted={mounted}>
 	<Button text="Open dialog" variant="accent" onclick={() => (open = true)} />
 	<Dialog visible={open} onChangeVisible={({ newValue }) => (open = newValue)}>
 		{#snippet title()}Settings{/snippet}

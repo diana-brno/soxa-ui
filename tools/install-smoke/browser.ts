@@ -88,6 +88,57 @@ async function markupProblems(page: Page): Promise<string[]> {
 	}, PARTS)
 }
 
+/** Portals may be outside the fixture, including hidden panels retained after Escape. */
+async function referenceProblems(page: Page, phase: string): Promise<string[]> {
+	return page.evaluate((phase) => {
+		const ids = new Map<string, number>()
+		for (const { id } of document.querySelectorAll('[id]')) ids.set(id, (ids.get(id) ?? 0) + 1)
+
+		const problems: string[] = []
+		for (const attr of ['aria-labelledby', 'aria-describedby', 'aria-controls']) {
+			for (const owner of document.querySelectorAll('[' + attr + ']')) {
+				const value = owner.getAttribute(attr) ?? ''
+				for (const id of value.trim().split(/\s+/)) {
+					if (!id || ids.get(id) !== 1)
+						problems.push(phase + ': unresolved or ambiguous ' + attr + ' target ' + id)
+				}
+			}
+		}
+
+		return problems
+	}, phase)
+}
+
+/** Verify both popup owners before selection changes the field or a dialog takes focus. */
+async function checkSveltePopups(page: Page, problems: string[]): Promise<void> {
+	await page.locator('[data-svelte-smoke][data-mounted="true"]').waitFor({ timeout: ALIVE_MS })
+	problems.push(...(await referenceProblems(page, 'hydrated')))
+
+	for (const selector of ['[role="combobox"]', '.so-date-picker__trigger']) {
+		const trigger = page.locator(selector)
+		if ((await trigger.getAttribute('aria-expanded')) !== 'false')
+			problems.push(selector + ' must start collapsed')
+
+		await trigger.click()
+		if (!(await holds(async () => (await trigger.getAttribute('aria-expanded')) === 'true')))
+			throw new Error(selector + ' did not expand')
+
+		const id = await trigger.getAttribute('aria-controls')
+		if (!id) throw new Error(selector + ' has no controlled panel')
+		const panel = page.locator('[id=' + JSON.stringify(id) + ']')
+		await panel.waitFor({ state: 'visible', timeout: STEP_MS })
+		problems.push(...(await referenceProblems(page, selector + ' open')))
+
+		await page.keyboard.press('Escape')
+		if (!(await holds(async () => (await trigger.getAttribute('aria-expanded')) === 'false')))
+			throw new Error(selector + ' did not close on Escape')
+
+		// The ARIA state changes before the panel finishes its exit transition.
+		await panel.waitFor({ state: 'hidden', timeout: STEP_MS })
+		problems.push(...(await referenceProblems(page, selector + ' closed')))
+	}
+}
+
 /** A console message as the report shows it. */
 function describeMessage(message: ConsoleMessage): string {
 	const { url, lineNumber } = message.location()
@@ -100,7 +151,7 @@ function describeMessage(message: ConsoleMessage): string {
  * The server's HTML with JavaScript off — what the server rendered, parsed by
  * the browser: the components are in it, with the icons the server drew.
  */
-async function serverProblems(browser: Browser, url: string): Promise<string[]> {
+async function serverProblems(browser: Browser, url: string, project: string): Promise<string[]> {
 	const context = await browser.newContext({ javaScriptEnabled: false })
 
 	try {
@@ -111,7 +162,10 @@ async function serverProblems(browser: Browser, url: string): Promise<string[]> 
 			return [`сервер ответил ${response?.status() ?? 'ничем'}`]
 		}
 
-		return (await markupProblems(page)).map((problem) => `разметка сервера: ${problem}`)
+		const problems = await markupProblems(page)
+		if (project === 'sveltekit') problems.push(...(await referenceProblems(page, 'SSR')))
+
+		return problems.map((problem) => `разметка сервера: ${problem}`)
 	} finally {
 		await context.close()
 	}
@@ -166,12 +220,28 @@ async function holds(check: () => Promise<boolean>): Promise<boolean> {
  * chooses, the dialog opens, closes and opens again. The problems of the steps
  * go to `problems`; a step that throws stops the rest.
  */
-async function use(page: Page, url: string, problems: string[]): Promise<void> {
+async function use(page: Page, url: string, problems: string[], project: string): Promise<void> {
 	const response = await page.goto(url)
 
 	if (response === null || response.status() !== 200) {
 		problems.push(`страница ответила ${response?.status() ?? 'ничем'}`)
 		return
+	}
+
+	const svelte = project === 'svelte' || project === 'sveltekit'
+	if (svelte) await checkSveltePopups(page, problems)
+
+	if (project === 'sveltekit') {
+		await page.getByRole('link', { name: 'Leave sample' }).click()
+		await page.getByRole('heading', { name: 'Another route' }).waitFor({ timeout: STEP_MS })
+		if (await page.locator('.so-date-picker__panel, [role="option"]').count())
+			problems.push('Portalled content survived route teardown')
+
+		await page.getByRole('link', { name: 'Return to sample' }).click()
+		await page
+			.locator('[data-svelte-smoke][data-mounted="true"]')
+			.waitFor({ timeout: ALIVE_MS })
+		problems.push(...(await referenceProblems(page, 'route return')))
 	}
 
 	if (!(await openSelect(page))) {
@@ -244,12 +314,14 @@ async function use(page: Page, url: string, problems: string[]): Promise<void> {
 		}
 	}
 
+	if (svelte) problems.push(...(await referenceProblems(page, 'after interactions')))
+
 	// What the last step logs comes a little later than the step
 	await page.waitForTimeout(500)
 }
 
 /** What the live page does wrong; an empty list — nothing. */
-async function livePageProblems(browser: Browser, url: string): Promise<string[]> {
+async function livePageProblems(browser: Browser, url: string, project = ''): Promise<string[]> {
 	const context = await browser.newContext()
 	const problems: string[] = []
 
@@ -270,7 +342,7 @@ async function livePageProblems(browser: Browser, url: string): Promise<string[]
 		)
 
 		// What the page logged explains a step that failed, so it is kept
-		await use(page, url, problems).catch((error: unknown) =>
+		await use(page, url, problems, project).catch((error: unknown) =>
 			problems.push(
 				`шаг не выполнен: ${error instanceof Error ? error.message : String(error)}`,
 			),
@@ -286,13 +358,13 @@ async function livePageProblems(browser: Browser, url: string): Promise<string[]
  * The page at `url` in Chromium: with a server render — first the server's HTML,
  * then the live page.
  */
-export async function pageProblems(url: string, ssr: boolean): Promise<string[]> {
+export async function pageProblems(url: string, ssr: boolean, project: string): Promise<string[]> {
 	const browser = await chromium.launch()
 
 	try {
 		return [
-			...(ssr ? await serverProblems(browser, url) : []),
-			...(await livePageProblems(browser, url)),
+			...(ssr ? await serverProblems(browser, url, project) : []),
+			...(await livePageProblems(browser, url, project)),
 		]
 	} finally {
 		await browser.close()

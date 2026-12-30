@@ -1,7 +1,7 @@
 # Author a Soxa library component
 
 Audience: contributors and agents changing the library itself. For application
-usage, use the separate [versioned consumer corpus](../ai/README.md).
+usage, see the [Soxa UI documentation](https://soxa-ui.com/).
 
 This guide describes source revision `f0a55f79e07c1655398db49f39ecdaaf5d387173`
 (component package version **0.4.0**). It does not describe installed 0.3.0
