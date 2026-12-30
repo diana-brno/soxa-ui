@@ -81,7 +81,12 @@
     "test:compatibility": "node --test tools/release-compatibility/compatibility.test.mjs",
     "compatibility:baseline": "node tools/release-compatibility/cli.mjs baseline",
     "compatibility:report": "node tools/release-compatibility/cli.mjs report",
-    "check:compatibility": "node tools/release-compatibility/cli.mjs check && tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target ES2022 tools/release-compatibility/upgrade-examples.ts"
+    "check:compatibility": "node tools/release-compatibility/cli.mjs check && tsc --noEmit --strict --skipLibCheck --module esnext --moduleResolution bundler --target ES2022 tools/release-compatibility/upgrade-examples.ts",
+    "check:skill": "node tools/consumer/skill.mjs",
+    "export:mcp-index": "node tools/mcp-index/export.mjs",
+    "check:mcp-index": "node tools/mcp-index/check.mjs",
+    "pack:mcp-index": "node tools/mcp-index/pack.mjs",
+    "check:skill:consumers": "node tools/consumer/matrix.mjs"
   },
   "devDependencies": {
     "@changesets/apply-release-plan": "^8.1.1",
@@ -110,6 +115,7 @@
     "prettier": "3.9.10",
     "semver": "^7.8.5",
     "svelte-eslint-parser": "^1.8.1",
+    "tar": "8.0.2",
     "tsx": "^4.23.15",
     "typescript": "~6.0.2",
     "vite": "8.3.7",

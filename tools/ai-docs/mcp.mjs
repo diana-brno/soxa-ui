@@ -72,7 +72,7 @@ function handle(message) {
 			capabilities: { tools: {}, resources: {} },
 			serverInfo: { name: 'soxa-ui-docs', version: '1.0.0' },
 			instructions:
-				'Start with list_versions. Select an exact version, audience and adapter; sample is limited verified coverage. Read paged records explicitly. No latest fallback or user project access.',
+				'Start with list_versions. Match the installed UI version exactly. Use consumer and the target adapter for get_component. For paged results pass nextOffset as offset until null. Join text chunks before JSON parsing. Look up examples by parent document and example ID. Guide coverage can be partial even with generated API.',
 		})
 	}
 	if (!ready) return error(id, -32000, 'Initialize and send notifications/initialized first')

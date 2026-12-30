@@ -41,6 +41,7 @@ jobs:
           npm run test:release-plan
           npm run test:compatibility
           npm run test:ai-docs
+          npm run check:skill
           npm run test:api-docs
           npm run typecheck:api-docs
           npm run check:api-docs
@@ -132,6 +133,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build:mcp
       - run: npm run check:mcp-package
+      - run: npm run check:mcp-index
+      - if: matrix.os == 'ubuntu-latest' && matrix.node == '24'
+        run: npm run pack:mcp-index
 
   ai-docs-svelte-development:
     name: AI Docs - Svelte development tarballs

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import { resolve, dirname } from 'node:path'
 import { createHash } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -7,11 +9,14 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 // Executed in a fresh external consumer. All library instructions and code arrive over MCP.
 const [server, corpus, version = '0.3.0'] = process.argv.slice(2)
+const bundled = corpus === '--bundled'
 const transport = new StdioClientTransport({
 	command: process.execPath,
-	args: corpus === '--bundled' ? [server] : [server, '--corpus', corpus],
+	args: bundled
+		? ['--import', pathToFileURL(resolve('offline.mjs')).href, server]
+		: [server, '--corpus', corpus],
 	stderr: 'pipe',
-	cwd: process.cwd(),
+	cwd: bundled ? mkdtempSync(resolve(tmpdir(), 'soxa-empty-')) : process.cwd(),
 })
 let diagnostics = ''
 transport.stderr?.on('data', (bytes) => {
@@ -168,6 +173,11 @@ try {
 	if (sliderItems) exampleFiles.push(['vue-slider', 'slider-intervals', 'SliderIntervals.vue'])
 
 	if (listPointer) {
+		const filtered = await call('list_documents', { ...boundary, component: 'select' })
+		assert.ok(filtered.items.some((entry) => entry.id === 'api-vue-select'))
+		const bindings = await read('get_document', { id: 'vue-bindings' })
+		assert.ok(bindings.related.includes('api-vue-select'))
+
 		const guide = await read('get_document', { id: 'vue-list-pointer' })
 		assert.match(guide.content, /ListPointerPluginDescriptor/)
 		exampleFiles.push(['vue-list-pointer', 'list-pointer', 'ListPointer.vue'])
@@ -186,6 +196,7 @@ try {
 		await call('list_documents', { ...boundary, framework, limit: 1 })
 	for (const args of [
 		{ ...boundary, version: 'latest' },
+		{ ...boundary, version: '^1.4.3' },
 		{ ...boundary, audience: 'contributor' },
 		{ ...boundary, framework: 'nuxt' },
 	])

@@ -1,5 +1,8 @@
 # Versioned public documentation source
 
+See [consumer skill and MCP delivery](./consumer-delivery.md) for the application skill,
+standalone validator, public index export and consumer verification matrix.
+
 This directory is the library-owned source format for small, versioned AI
 documentation records. The available release directories are **0.3.0, 0.4.1, 0.4.2, 0.6.0, 1.0.0, 1.4.2 and 1.4.3**. The separate
 website owns its routes, localization, prose pages, rendering and public

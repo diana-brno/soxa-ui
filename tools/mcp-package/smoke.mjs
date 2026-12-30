@@ -94,7 +94,16 @@ assert.deepEqual(
 	libraryVersions,
 )
 // Test the npm executable shim from an unrelated cwd, with stdin EOF and no network.
-put('offline.mjs', "globalThis.fetch = () => { throw new Error('Unexpected runtime network') }\n")
+put(
+	'offline.mjs',
+	`import { Socket } from 'node:net'
+function offline() {
+	throw new Error('Unexpected runtime network')
+}
+globalThis.fetch = offline
+Socket.prototype.connect = offline
+`,
+)
 const request = [
 	{
 		jsonrpc: '2.0',

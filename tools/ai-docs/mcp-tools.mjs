@@ -47,7 +47,7 @@ function tool(name, description, properties, required = Object.keys(boundary)) {
 export const tools = [
 	tool(
 		'list_versions',
-		'Discover exact versions, provenance and honest per-adapter guide/API coverage. Start here.',
+		'Start here. Match the installed UI version in versions. Check generated API and guide coverage independently for your adapter.',
 		{},
 		[],
 	),
@@ -64,7 +64,7 @@ export const tools = [
 	),
 	tool(
 		'list_documents',
-		'Page document metadata; includes shared guides. No bulk content. Follow related IDs explicitly.',
+		'Page document metadata including shared guides. A component filter matches indexed component IDs only. Omit it to discover multi-component guides.',
 		{ ...boundary, ...filters, ...pagination },
 	),
 	tool(
@@ -75,7 +75,7 @@ export const tools = [
 	),
 	tool(
 		'list_examples',
-		'Page attached example metadata; documentId + exampleId uniquely identifies an example.',
+		'Page example metadata. For get_example pass the returned documentId as id and the returned id as example. Omit the component filter for multi-component guides.',
 		{ ...boundary, ...filters, ...pagination },
 	),
 	tool(
