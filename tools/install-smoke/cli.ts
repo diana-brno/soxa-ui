@@ -22,6 +22,7 @@ import {
 	libraryLines,
 	libraryNamesOf,
 	lockProblems,
+	rejectedNumericText,
 	withRegistry,
 	withLibrarySpecs,
 } from './install-smoke.ts'
@@ -297,11 +298,7 @@ async function rejectNumericText(cwd: string, entry: string): Promise<void> {
 	try {
 		writeFileSync(file, invalid)
 		const { code, output } = await run('npm run typecheck', cwd)
-		if (
-			code === 0 ||
-			!/number.*not assignable.*string/i.test(output) ||
-			!output.includes('text={42}')
-		)
+		if (!rejectedNumericText(code, output))
 			throw new Error('Expected svelte-check to reject numeric Button text')
 	} finally {
 		writeFileSync(file, original)

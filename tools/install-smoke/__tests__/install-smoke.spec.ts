@@ -4,6 +4,7 @@ import {
 	libraryLines,
 	libraryNamesOf,
 	lockProblems,
+	rejectedNumericText,
 	withRegistry,
 	withLibrarySpecs,
 	withTarballs,
@@ -178,6 +179,19 @@ describe('строки вывода о библиотеке', () => {
 			['npm warn peer @soxa-ui/core@1.0.0'],
 		)
 	})
+})
+
+it('requires a failed type check for the invalid Button prop even with CI colors', () => {
+	const escape = String.fromCharCode(27)
+	const message = "Error: Type 'number' is not assignable to type 'string'. (ts)"
+	const source = '<Button text={42} variant="accent" />'
+	const colored = source.replace('text', escape + '[35mtext' + escape + '[36m')
+
+	expect(rejectedNumericText(1, message + '\n' + source)).toBe(true)
+	expect(rejectedNumericText(1, message + '\n' + colored)).toBe(true)
+	expect(rejectedNumericText(0, message + '\n' + colored)).toBe(false)
+	expect(rejectedNumericText(1, message)).toBe(false)
+	expect(rejectedNumericText(1, colored)).toBe(false)
 })
 
 describe('exact registry release', () => {
