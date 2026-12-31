@@ -228,6 +228,35 @@ describe.each(CHECKABLES)('%s · клик', (_name, { render, withCtrl }) => {
 	})
 })
 
+describe.each(CHECKABLES)('%s · native form reset', (_name, { render }) => {
+	it.each([true, false])(
+		'keeps the accepted edit after rendering the same value prop (%s)',
+		(value) => {
+			const changed = vi.fn()
+			const content = () => <form>{render({ value, onChangeValue: changed })}</form>
+			const view = mount(content())
+			const form = find(view.container, 'form', HTMLFormElement)
+			const input = field(form)
+
+			expect(input.checked).toBe(value)
+
+			click(input)
+			view.render(content())
+			act(() => form.reset())
+
+			expect(field(form)).toBe(input)
+			expect(input.checked).toBe(!value)
+			expect(input.defaultChecked).toBe(!value)
+			expect(changed.mock.calls).toEqual([[{ oldValue: value, newValue: !value }]])
+
+			click(input)
+
+			expect(input.checked).toBe(value)
+			expect(changed).toHaveBeenCalledTimes(2)
+		},
+	)
+})
+
 describe.each(CHECKABLES)('%s · серверный рендер', (_name, { render }) => {
 	it.each([true, false])('value: %s — атрибут checked в разметке', (value) => {
 		const container = document.createElement('div')
