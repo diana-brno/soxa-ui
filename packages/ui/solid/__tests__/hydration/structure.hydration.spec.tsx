@@ -44,28 +44,25 @@ it('delivers queued events once when a computed writes back during hydration', (
 it('clears queued notifications after a dirty publish throws', () => {
 	const original = new Error('dirty publish failed')
 	const events: string[] = []
-	const binding = new TBindingState()
+	let binding: TBindingState | undefined
 
-	Reflect.set(
-		binding,
-		'_dirty',
-		new Set([
-			() => {
-				throw original
-			},
-		]),
-	)
-	Reflect.set(binding, '_notifications', [() => events.push('stale')])
-	Reflect.set(binding, '_scheduled', true)
+	const publish = () => {
+		throw original
+	}
 
-	const flush = Reflect.get(binding, '_flush')
+	expect(() =>
+		hydrateServed(serve(''), () => {
+			binding = new TBindingState()
+			binding.notify(() => events.push('stale'))
 
-	if (typeof flush !== 'function') throw new Error('TBindingState._flush is missing')
+			// Fail the publisher itself before Solid runs any reactive readers.
+			Reflect.set(binding, '_dirty', new Set([publish]))
 
-	expect(() => Reflect.apply(flush, binding, [])).toThrow(original)
-	binding.end()
-	binding.notify(() => events.push('next'))
+			return null
+		}),
+	).toThrow(original)
 
+	binding?.notify(() => events.push('next'))
 	expect(events).toEqual(['next'])
 })
 

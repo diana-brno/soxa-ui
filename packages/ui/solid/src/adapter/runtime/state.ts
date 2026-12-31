@@ -114,8 +114,8 @@ export class TBindingState implements IUpdateListener {
 				}
 			})
 		} finally {
-			this._dirty = undefined
-			this._notifications = undefined
+			// A nested hydration may have queued another update before batch returned.
+			if (this._notifications === notifications) this._notifications = undefined
 		}
 	}
 
