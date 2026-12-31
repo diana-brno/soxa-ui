@@ -268,6 +268,23 @@ describe.each(CHECKABLES)('%s · серверный рендер', (_name, { ren
 })
 
 describe('CheckBox · indeterminate', () => {
+	it('preserves the mixed state across native form reset', () => {
+		const ctrl = new TCheckBox({ indeterminate: true })
+		const view = mount(
+			<form>
+				<CheckBox ctrl={ctrl} />
+			</form>,
+		)
+		const form = find(view.container, 'form', HTMLFormElement)
+		const input = field(form)
+
+		act(() => form.reset())
+
+		expect(input.indeterminate).toBe(true)
+		expect(ctrl.indeterminate).toBe(true)
+		expect(input.checked).toBe(false)
+	})
+
 	it('DOM-свойство <input>, а не aria-checked="mixed"', () => {
 		const input = field(mount(<CheckBox indeterminate />).root())
 

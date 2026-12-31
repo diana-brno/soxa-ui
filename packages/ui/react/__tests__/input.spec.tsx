@@ -256,6 +256,27 @@ describe('Input · значение', () => {
 		expect(changed.mock.calls).toEqual([[{ oldValue: 'ac', newValue: 'abc' }]])
 	})
 
+	it('restores accepted text after a native form reset', async () => {
+		const ctrl = new TInput({ value: 'ac' })
+		const view = mount(
+			<form>
+				<Input ctrl={ctrl} />
+			</form>,
+		)
+		const form = find(view.container, 'form', HTMLFormElement)
+		const input = field(form)
+
+		await nextFrame()
+		type(input, 'abc')
+
+		act(() => form.reset())
+		await nextFrame()
+
+		expect(input.value).toBe('abc')
+		expect(ctrl.value).toBe('abc')
+		expect(input.defaultValue).toBe('ac')
+	})
+
 	it('ctrl.value из кода после ввода — в поле', async () => {
 		const ctrl = new TInput()
 		const input = field(mount(<Input ctrl={ctrl} />).root())

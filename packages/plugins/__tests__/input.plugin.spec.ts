@@ -2,6 +2,7 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { TInput, TTextarea } from '@soxa-ui/core'
 import { TElementPlugin, TInputPlugin, TPluginBundle } from '../src'
+import { watchFormReset } from '../src/custom/input/form-reset'
 
 afterEach(() => {
 	vi.restoreAllMocks()
@@ -59,6 +60,43 @@ it('restores a rejected textarea replacement with its original selection directi
 	])
 })
 
+it.each([
+	['deleteContentForward', 1, 1],
+	['deleteContentBackward', 2, 2],
+	['deleteContentForward', 1, 2],
+	['deleteContentBackward', 1, 2],
+] as const)('restores a vetoed %s at [%i, %i]', async (inputType, start, end) => {
+	const ctrl = new TInput({ value: 'abc' })
+	const field = document.createElement('input')
+
+	await bind(field, ctrl)
+	ctrl.events.on('change:value:before', (event) => event.preventDefault())
+
+	field.focus()
+	field.setSelectionRange(start, end)
+	field.dispatchEvent(new InputEvent('beforeinput', { inputType }))
+	field.setRangeText('', 1, 2, 'end')
+	field.dispatchEvent(new InputEvent('input', { inputType }))
+
+	expect(field.value).toBe('abc')
+	expect([field.selectionStart, field.selectionEnd]).toEqual([start, end])
+})
+
+it('keeps the caret before a rejected forward deletion without beforeinput', async () => {
+	const ctrl = new TInput({ value: 'abc' })
+	const field = document.createElement('input')
+
+	await bind(field, ctrl)
+	ctrl.events.on('change:value:before', (event) => event.preventDefault())
+
+	field.focus()
+	field.setRangeText('', 1, 2, 'end')
+	field.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentForward' }))
+
+	expect(field.value).toBe('abc')
+	expect([field.selectionStart, field.selectionEnd]).toEqual([1, 1])
+})
+
 it('does not select a character normalized by the model', async () => {
 	const ctrl = new TInput({ value: 'ac' })
 	const field = document.createElement('input')
@@ -76,31 +114,34 @@ it('does not select a character normalized by the model', async () => {
 	expect([field.selectionStart, field.selectionEnd]).toEqual([2, 2])
 })
 
-it('restores email text without setting a selection or moving focus', async () => {
-	const ctrl = new TInput()
-	const field = document.createElement('input')
-	const button = document.body.appendChild(document.createElement('button'))
+it.each(['email', 'text'])(
+	'skips selection on %s when unsupported or focus moved',
+	async (type) => {
+		const ctrl = new TInput()
+		const field = document.createElement('input')
+		const button = document.body.appendChild(document.createElement('button'))
 
-	field.type = 'email'
-	await bind(field, ctrl)
-	ctrl.events.on('change:value:before', (event) => {
-		button.focus()
-		event.preventDefault()
-	})
+		field.type = type
+		await bind(field, ctrl)
+		ctrl.events.on('change:value:before', (event) => {
+			if (type === 'text') button.focus()
+			event.preventDefault()
+		})
 
-	const select = vi.spyOn(field, 'setSelectionRange')
+		const select = vi.spyOn(field, 'setSelectionRange')
 
-	field.focus()
-	field.value = 'user@example.com'
-	field.dispatchEvent(new Event('input'))
+		field.focus()
+		field.value = 'user@example.com'
+		field.dispatchEvent(new Event('input'))
 
-	expect(field.value).toBe('')
-	expect(select).not.toHaveBeenCalled()
-	expect(document.activeElement).toBe(button)
-})
+		expect(field.value).toBe('')
+		expect(select).not.toHaveBeenCalled()
+		expect(document.activeElement).toBe(type === 'text' ? button : field)
+	},
+)
 
-it('respects the current form owner and the latest model without exposing typed text in markup', async () => {
-	const host = document.body.appendChild(document.createElement('div'))
+it('tracks the form in a shadow root connected after binding without exposing typed text', async () => {
+	const host = document.createElement('div')
 	const shadow = host.attachShadow({ mode: 'open' })
 	const form = shadow.appendChild(document.createElement('form'))
 	const field = document.createElement('input')
@@ -110,6 +151,7 @@ it('respects the current form owner and the latest model without exposing typed 
 	field.type = 'password'
 	await bind(field, ctrl, shadow)
 
+	document.body.append(host)
 	field.setAttribute('form', form.id)
 	field.value = 'typed'
 	field.dispatchEvent(new Event('input'))
@@ -129,6 +171,32 @@ it('respects the current form owner and the latest model without exposing typed 
 	expect(field.value).toBe('loaded')
 	expect(field.defaultValue).toBe('')
 })
+
+it.each([true, false])(
+	'stopping twice preserves a new binding (shared root: %s)',
+	async (shared) => {
+		const form = document.body.appendChild(document.createElement('form'))
+		const field = form.appendChild(document.createElement('input'))
+
+		if (shared) {
+			const other = form.appendChild(document.createElement('input'))
+			onTestFinished(watchFormReset(other, new TInput()))
+		}
+
+		const stop = watchFormReset(field, new TInput())
+
+		stop()
+
+		const stopCurrent = watchFormReset(field, new TInput({ value: 'current' }))
+		onTestFinished(stopCurrent)
+
+		stop()
+		form.reset()
+		await frame()
+
+		expect(field.value).toBe('current')
+	},
+)
 
 it('ignores canceled resets and fields unbound before the frame', async () => {
 	const form = document.body.appendChild(document.createElement('form'))

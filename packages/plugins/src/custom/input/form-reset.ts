@@ -1,8 +1,9 @@
 import type { ITextInputControl } from '@soxa-ui/core'
 
 type TField = HTMLInputElement | HTMLTextAreaElement
+type TTextModel = Pick<ITextInputControl, 'value'>
 
-const fieldsByRoot = new WeakMap<Node, Map<TField, ITextInputControl>>()
+const fieldsByRoot = new WeakMap<Node, Map<TField, TTextModel>>()
 
 /** Reset runs after event dispatch. Read the model after the application's reset handlers. */
 function reset(event: Event): void {
@@ -28,8 +29,10 @@ function reset(event: Event): void {
  * Share a reset listener across fields, including those associated by form ID.
  * Keep typed text out of the default value, which is visible in the markup.
  */
-export function watchFormReset(field: TField, ctrl: ITextInputControl): () => void {
-	const root = field.isConnected ? field.getRootNode() : field.ownerDocument
+export function watchFormReset(field: TField, ctrl: TTextModel): () => void {
+	// A reset stays inside its shadow root, even if the host connects after binding.
+	const node = field.getRootNode()
+	const root = node instanceof ShadowRoot ? node : field.ownerDocument
 	let fields = fieldsByRoot.get(root)
 
 	if (!fields) {
@@ -40,7 +43,12 @@ export function watchFormReset(field: TField, ctrl: ITextInputControl): () => vo
 
 	fields.set(field, ctrl)
 
+	let stopped = false
+
 	return () => {
+		if (stopped) return
+
+		stopped = true
 		fields.delete(field)
 
 		if (fields.size) return
