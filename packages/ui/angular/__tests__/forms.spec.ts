@@ -550,6 +550,7 @@ describe('form lifecycle', () => {
 				accessor.registerOnTouched(onTouched)
 			}
 
+			outputOf('valueChange')?.emit('before change')
 			blur(inside)
 			expect(onTouched).not.toHaveBeenCalled()
 
