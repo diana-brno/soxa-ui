@@ -8,6 +8,7 @@ import type { TInputBoolPluginEvents } from './types'
 export class TInputBoolPlugin extends TBasePlugin<any, TInputBoolPluginEvents> {
 	private _input: HTMLInputElement | null = null
 	private _instance: ICheckBox | null = null
+	private _unbindReset?: () => void
 	private _unbindElement?: () => void
 	private _onBind = (el: Element | null) => this._bindInput(el)
 	private _onClick = this._handleClick.bind(this)
@@ -50,6 +51,35 @@ export class TInputBoolPlugin extends TBasePlugin<any, TInputBoolPluginEvents> {
 		this._input = input
 		input.addEventListener('click', this._onClick)
 		input.addEventListener('change', this._onChange)
+
+		this._bindReset(input)
+	}
+
+	/** Native reset restores checked without a change event. Only a click clears indeterminate. */
+	private _bindReset(input: HTMLInputElement): void {
+		const initial = this._instance?.value
+		const root = input.getRootNode()
+
+		const reset = (event: Event): void => {
+			// A form attribute can change the owner without rebinding the field.
+			if (event.target !== input.form) return
+
+			const restore = (): void => {
+				if (event.defaultPrevented || this._input !== input || !this._instance) return
+
+				this._instance.value = initial
+				this._syncInput()
+			}
+
+			queueMicrotask(() => {
+				// A reset button can run microtasks between listeners, before a later veto.
+				if (event.eventPhase === Event.NONE) restore()
+				else setTimeout(restore, 0)
+			})
+		}
+
+		root.addEventListener('reset', reset, true)
+		this._unbindReset = () => root.removeEventListener('reset', reset, true)
 	}
 
 	/**
@@ -91,6 +121,9 @@ export class TInputBoolPlugin extends TBasePlugin<any, TInputBoolPluginEvents> {
 	}
 
 	private _removeInputListener(): void {
+		this._unbindReset?.()
+		this._unbindReset = undefined
+
 		if (this._input) {
 			this._input.removeEventListener('click', this._onClick)
 			this._input.removeEventListener('change', this._onChange)
