@@ -477,6 +477,50 @@ describe('закрытие пользователем', () => {
 		expect(document.activeElement).toBe(opener())
 	})
 
+	it('ignores Escape on the detached panel and listens again after it returns', async () => {
+		const host = document.createElement('section')
+		host.id = 'layers'
+		document.body.append(host)
+
+		const { reasons, onCloseBefore } = recorder()
+		const shown = await render({ props: { target: '#layers', onCloseBefore } })
+		await open(shown)
+
+		const root = panel()
+		expect(root.contains(document.activeElement)).toBe(true)
+
+		await act(async () => {
+			host.remove()
+		})
+		await nextFrame()
+
+		opener().focus()
+		const detachedEscape = new KeyboardEvent('keydown', {
+			key: 'Escape',
+			bubbles: true,
+			cancelable: true,
+		})
+		dispatch(root, detachedEscape)
+
+		expect(document.activeElement).toBe(opener())
+		expect(detachedEscape.defaultPrevented).toBe(false)
+		expect(reasons).toEqual([])
+
+		await act(async () => {
+			document.body.append(host)
+		})
+		await nextFrame()
+		await nextFrame()
+
+		expect(panel()).toBe(root)
+		expect(document.activeElement).toBe(opener())
+
+		root.focus()
+		expect(document.activeElement).toBe(root)
+		expect(press('Escape').defaultPrevented).toBe(true)
+		expect(reasons).toEqual(['escape'])
+	})
+
 	it('Escape — причина escape, клавиша погашена', async () => {
 		const { reasons, onCloseBefore } = recorder()
 		const shown = await render({ props: { onCloseBefore } })

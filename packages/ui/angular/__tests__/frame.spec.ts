@@ -88,6 +88,14 @@ class PanelHost {}
 @Component({
 	standalone: true,
 	imports: [TFrameComponent],
+	template: `<div so-frame visible target="#sibling"></div>
+		<section id="sibling"></section>`,
+})
+class SiblingHost {}
+
+@Component({
+	standalone: true,
+	imports: [TFrameComponent],
 	template: `<div so-frame visible [target]="target()">Панель</div>`,
 })
 class TargetHost {
@@ -425,6 +433,85 @@ describe('Frame · телепорт', () => {
 		expect(node.style.display).toBe('')
 		expect(node.textContent).toBe('Панель')
 		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+	})
+
+	it('finds a sibling declared after the panel in the same render', () => {
+		const fixture = mountHost(SiblingHost)
+		const place: HTMLElement = fixture.nativeElement
+
+		expect(place.querySelector('#sibling .so-frame')).toBe(frame())
+		expect(anchors(place)).toHaveLength(1)
+	})
+
+	it('follows a late target, its replacement and removal with a stable selector', async () => {
+		const fixture = mountHost(TargetHost)
+		const place: HTMLElement = fixture.nativeElement
+		const node = bareFrame()
+
+		expectNoPanel(node)
+
+		const first = addTarget('first')
+		await Promise.resolve()
+		await fixture.whenStable()
+
+		expect(frame()).toBe(node)
+		expect(node.parentElement).toBe(first)
+		expect(anchors(place)).toHaveLength(1)
+
+		first.remove()
+		const second = addTarget('first')
+		await Promise.resolve()
+
+		expect(node.parentElement).toBe(second)
+		expect(first.children).toHaveLength(0)
+		expect(anchors(place)).toHaveLength(1)
+
+		second.remove()
+		await Promise.resolve()
+		await fixture.whenStable()
+
+		expectNoPanel(node)
+		expect(node.parentElement).toBe(place)
+		expect(second.children).toHaveLength(0)
+		expect(anchors(place)).toHaveLength(0)
+
+		const third = addTarget('first')
+		await Promise.resolve()
+		await fixture.whenStable()
+
+		expect(frame()).toBe(node)
+		expect(node.parentElement).toBe(third)
+		expect(anchors(place)).toHaveLength(1)
+
+		third.remove()
+		await Promise.resolve()
+		fixture.destroy()
+		const last = addTarget('first')
+		await Promise.resolve()
+
+		expect(last.children).toHaveLength(0)
+	})
+
+	it('cancels the previous selector and keeps a contained panel in place', async () => {
+		const fixture = TestBed.createComponent(MissingHost)
+		fixture.componentInstance.target.set('#first')
+		fixture.detectChanges()
+
+		fixture.componentInstance.target.set('#second')
+		fixture.detectChanges()
+		const first = addTarget('first')
+		await Promise.resolve()
+
+		expect(first.children).toHaveLength(0)
+		expectNoPanel(bareFrame())
+
+		fixture.componentInstance.contained.set(true)
+		fixture.detectChanges()
+		const second = addTarget('second')
+		await Promise.resolve()
+
+		expect(second.children).toHaveLength(0)
+		expect(frame().parentElement).toBe(fixture.nativeElement)
 	})
 
 	it('снятие убирает узел из цели и якорь с места', () => {

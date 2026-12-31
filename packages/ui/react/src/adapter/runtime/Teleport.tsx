@@ -4,14 +4,26 @@
  * двигается она, а не узлы React. AGENTS.md (React), «Teleport».
  */
 
-import { useInsertionEffect, useState, useSyncExternalStore } from 'react'
+import { Activity, useCallback, useInsertionEffect, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { resolveTargetElement } from '@soxa-ui/plugins'
+import { resolveTargetElement, watchTargetElement } from '@soxa-ui/plugins'
 
-const subscribe = () => () => {}
-const onClient = () => true
-const onServer = () => false
+// Only the server and the hydrating render use undefined. A missing client target is null.
+const serverTarget = () => undefined
+
+function useTarget(selector: string | undefined) {
+	const subscribe = useCallback(
+		(notify: () => void) => watchTargetElement(document, selector, notify),
+		[selector],
+	)
+
+	return useSyncExternalStore(
+		subscribe,
+		() => resolveTargetElement(document, selector),
+		serverTarget,
+	)
+}
 
 /** Стиль обёртки и узла места: своей коробки у них нет. */
 const CONTENTS: CSSProperties = { display: 'contents' }
@@ -95,10 +107,11 @@ class TTeleportWrapper {
 }
 
 export function Teleport({ to, disabled = false, children }: TTeleportProps): ReactNode {
-	const client = useSyncExternalStore(subscribe, onClient, onServer)
+	const snapshot = useTarget(disabled ? undefined : to)
+	const client = snapshot !== undefined
+	const target = snapshot ?? null
 	const [wrapper] = useState(() => new TTeleportWrapper())
-	// С `disabled` цель не нужна: обёртку держит узел места
-	const target = client && !disabled ? resolveTargetElement(document, to) : null
+
 	const [stored, setPhase] = useState(() => advance('none', client, disabled, target))
 	const phase = advance(stored, client, disabled, target)
 
@@ -116,7 +129,12 @@ export function Teleport({ to, disabled = false, children }: TTeleportProps): Re
 	return (
 		<>
 			{disabled ? <div ref={wrapper.place} style={CONTENTS} /> : null}
-			{createPortal(children, wrapper.node, PORTAL_KEY)}
+			{/* Keep DOM and component state while React detaches refs and effects off screen. */}
+			{createPortal(
+				<Activity mode={disabled || target ? 'visible' : 'hidden'}>{children}</Activity>,
+				wrapper.node,
+				PORTAL_KEY,
+			)}
 		</>
 	)
 }

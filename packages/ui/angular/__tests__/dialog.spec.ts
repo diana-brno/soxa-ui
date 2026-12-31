@@ -1123,6 +1123,38 @@ describe('фон под окном', () => {
  * ни в цели, — и подложки тоже.
  */
 describe('подложка — спутник окна', () => {
+	it('moves the backdrop with the dialog when the target is replaced or removed', async () => {
+		const first = addTarget('layers')
+		const fixture = await render(Page, (page) => page.target.set('#layers'))
+		const root = panel()
+		const shade = backdrop()
+
+		first.remove()
+		const replacement = addTarget('layers')
+		await Promise.resolve()
+
+		expect(first.children).toHaveLength(0)
+		expect(root.parentElement).toBe(replacement)
+		expect(shade.nextElementSibling).toBe(root)
+
+		replacement.remove()
+		await Promise.resolve()
+		await fixture.whenStable()
+
+		expect(root.parentElement).toBe(place())
+		expect(replacement.children).toHaveLength(0)
+		expect(document.querySelector('.so-backdrop')).toBeNull()
+
+		const restored = addTarget('layers')
+		await Promise.resolve()
+		await fixture.whenStable()
+
+		expect(panel()).toBe(root)
+		expect(root.parentElement).toBe(restored)
+		expect(backdrop().nextElementSibling).toBe(root)
+		expect(document.querySelectorAll('.so-backdrop')).toHaveLength(1)
+	})
+
 	it('смена цели увозит подложку вместе с окном, тем же узлом', async () => {
 		const first = addTarget('so-test-first')
 		const second = addTarget('so-test-second')

@@ -25,7 +25,7 @@ import {
 	untracked,
 	type Signal,
 } from '@angular/core'
-import { resolveTargetElement } from '@soxa-ui/plugins'
+import { watchTargetElement } from '@soxa-ui/plugins'
 
 export type TTeleportPlace = {
 	/** Селектор цели; `null` — цели нет. */
@@ -106,21 +106,27 @@ export function teleportRoot(
 				away = null
 			}
 		}
-		// Корень вне документа ждёт, пока Angular его вставит
-		else if (node.parentNode !== wanted && node.isConnected) moveTo(node, wanted)
+		// A connected anchor still owns the panel when its former target was detached.
+		else if (node.parentNode !== wanted && (away !== null || node.isConnected)) {
+			moveTo(node, wanted)
+		}
 
 		escort(node)
 	}
 
-	// Цель ищется по селектору только на смену цели или «на месте»
+	// Only subscribe after hydration. Angular cleans up on input changes and destruction.
 	afterRenderEffect({
-		write: () => {
+		write: (onCleanup) => {
 			const contained = place.contained()
 			const selector = contained ? null : place.target()
 
-			wanted = resolveTargetElement(document, selector)
-			placed.set(contained || wanted !== null)
-			settle()
+			onCleanup(
+				watchTargetElement(document, selector, (target) => {
+					wanted = target
+					placed.set(contained || target !== null)
+					settle()
+				}),
+			)
 		},
 	})
 

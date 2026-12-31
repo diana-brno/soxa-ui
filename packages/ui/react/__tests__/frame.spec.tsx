@@ -1,4 +1,4 @@
-import { TPluginBundle } from '@soxa-ui/plugins'
+import { TElementPlugin, TPluginBundle } from '@soxa-ui/plugins'
 /**
  * Frame в React: слой поверх страницы.
  *
@@ -230,6 +230,122 @@ describe('Frame · телепорт', () => {
 		expect(first.contains(node)).toBe(true)
 		expect(field(node)).toBe(input)
 		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+	})
+
+	it('finds a sibling declared after the panel in the same render', async () => {
+		const { container } = mount(
+			<>
+				<Frame visible target="#sibling" />
+				<section id="sibling" />
+			</>,
+		)
+		await act(async () => {})
+
+		expect(container.querySelector('#sibling .so-frame')).toBe(frame())
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+	})
+
+	it('follows late insertion, replacement and removal without a render from the parent', async () => {
+		const bundles: TPluginBundle[] = []
+		const onBundleCreate = (value: unknown) => {
+			if (value instanceof TPluginBundle) bundles.push(value)
+		}
+		const panel = (target: string) => (
+			<Frame visible target={target} onBundleCreate={onBundleCreate} />
+		)
+		const { render } = mount(panel('#first'))
+		await Promise.resolve()
+
+		const plugin = bundles[0]?.get(TElementPlugin)
+		expect(plugin?.element).toBeNull()
+		expect(document.querySelector('.so-frame')).toBeNull()
+
+		const first = document.createElement('section')
+		first.id = 'first'
+		await act(async () => {
+			document.body.append(first)
+		})
+
+		const node = frame()
+		expect(first.contains(node)).toBe(true)
+		expect(plugin?.element).toBe(node)
+
+		const replacement = document.createElement('section')
+		replacement.id = 'first'
+		await act(async () => {
+			first.replaceWith(replacement)
+		})
+
+		expect(first.children).toHaveLength(0)
+		expect(replacement.contains(node)).toBe(true)
+		expect(plugin?.element).toBe(node)
+
+		await act(async () => {
+			replacement.remove()
+		})
+
+		expect(replacement.children).toHaveLength(0)
+		expect(plugin?.element).toBeNull()
+
+		await act(async () => {
+			document.body.append(first)
+		})
+
+		expect(frame()).toBe(node)
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		expect(plugin?.element).toBe(node)
+
+		render(panel('#second'))
+
+		expect(plugin?.element).toBeNull()
+
+		const second = document.createElement('section')
+		second.id = 'second'
+		await act(async () => {
+			document.body.append(second)
+		})
+
+		expect(second.contains(node)).toBe(true)
+		expect(plugin?.element).toBe(node)
+
+		await act(async () => {
+			second.remove()
+		})
+		render(<></>)
+		await act(async () => {
+			document.body.append(second)
+		})
+
+		expect(second.children).toHaveLength(0)
+		expect(plugin?.element).toBeNull()
+	})
+
+	it('stops waiting for an obsolete selector and while contained', async () => {
+		const panel = (target: string, contained = false) => (
+			<Frame visible target={target} contained={contained} />
+		)
+		const { render, container } = mount(panel('#first'))
+		render(panel('#second'))
+
+		const first = document.createElement('section')
+		first.id = 'first'
+		await act(async () => {
+			document.body.append(first)
+		})
+
+		expect(first.children).toHaveLength(0)
+		expect(document.querySelector('.so-frame')).toBeNull()
+
+		render(panel('#second', true))
+
+		const second = document.createElement('section')
+		second.id = 'second'
+		await act(async () => {
+			document.body.append(second)
+		})
+
+		expect(second.children).toHaveLength(0)
+		expect(container.contains(frame())).toBe(true)
 	})
 
 	it('размонтирование убирает узел из цели', () => {

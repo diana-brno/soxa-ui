@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getAllContexts, mount, unmount, untrack } from 'svelte'
-	import { resolveTargetElement } from '@soxa-ui/plugins'
+	import { watchTargetElement } from '@soxa-ui/plugins'
+	import { TELEPORT_PLACEMENT } from './teleport-context'
 	// Keep the self-import distinct from the component name emitted by svelte-package.
 	import TeleportContent from './Teleport.svelte'
 	import type { TTeleportProps } from './types'
@@ -10,8 +11,19 @@
 	/** Фаза только растёт: нет → на месте → в обёртке. */
 	type TPhase = 'none' | 'placed' | 'wrapped'
 
-	// Корень в обёртке получает контексты места: локаль и лифт — как у триггера
-	const context = getAllContexts()
+	let target = $state.raw<Element | null>(null)
+
+	// Keep the declaration site's contexts and expose placement to the retained root.
+	const context = new Map(getAllContexts())
+	context.set(TELEPORT_PLACEMENT, () => props.disabled || target !== null)
+
+	$effect.pre(() => {
+		const selector = props.disabled ? undefined : props.to
+
+		return watchTargetElement(document, selector, (element) => {
+			target = element
+		})
+	})
 
 	// Первая отрисовка одна на сервере и в браузере
 	let phase: TPhase = $state(untrack(() => props.disabled) ? 'placed' : 'none')
@@ -37,13 +49,9 @@
 	$effect.pre(() => {
 		if (phase === 'wrapped') return
 
-		const { to, disabled } = props
+		const { disabled } = props
 
-		if (
-			phase === 'placed'
-				? !disabled
-				: disabled || resolveTargetElement(document, to) !== null
-		) {
+		if (phase === 'placed' ? !disabled : disabled || target !== null) {
 			phase = 'wrapped'
 		}
 	})
@@ -52,13 +60,12 @@
 	$effect(() => {
 		if (phase !== 'wrapped' || props.disabled) return
 
-		const target = resolveTargetElement(document, props.to)
+		const host = target
+		if (!host) return
 
-		if (!target) return
+		host.appendChild(wrapperNode())
 
-		target.appendChild(wrapperNode())
-
-		return () => takeFrom(target)
+		return () => takeFrom(host)
 	})
 
 	// Корень — в обёртку, один раз (заново — на смену `children`): тот же
