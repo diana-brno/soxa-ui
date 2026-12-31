@@ -17,6 +17,7 @@ import {
 	isFormInitializing,
 	ValueAccessorDirective,
 } from '../src/adapter/runtime/value-accessor.directive'
+import type { TOutputOf } from '../src/adapter/runtime/useAdapter'
 import { TTextareaSurface } from '../src/generated/textarea.metadata'
 import { setupTextarea } from '../src/components/textarea/setup.component'
 
@@ -515,6 +516,71 @@ class GroupHost {
 }
 
 describe('form lifecycle', () => {
+	it.each(['before', 'after'])(
+		'reports touched when registered %s connect without onChange',
+		(order) => {
+			const fixture = TestBed.createDirective(ValueAccessorDirective, { tagName: 'div' })
+			const accessor = fixture.directiveInstance
+			const inside = fixture.nativeElement.appendChild(document.createElement('input'))
+			const outside = document.createElement('button')
+			const onTouched = vi.fn()
+			const stop = vi.fn()
+
+			let outputOf: TOutputOf = () => undefined
+			const syncEvents = vi.fn((resolve: TOutputOf) => {
+				outputOf = resolve
+				return stop
+			})
+			const blur = (relatedTarget: Element) => {
+				outputOf('soActionBlur')?.emit(new FocusEvent('focusout', { relatedTarget }))
+			}
+
+			if (order === 'before') accessor.registerOnTouched(onTouched)
+
+			accessor.connect({
+				syncEvents,
+				syncInputs(inputs) {
+					if ('value' in inputs) outputOf('valueChange')?.emit(inputs.value)
+				},
+				resetInputs: vi.fn(),
+			})
+
+			if (order === 'after') {
+				expect(syncEvents).not.toHaveBeenCalled()
+				accessor.registerOnTouched(onTouched)
+			}
+
+			outputOf('valueChange')?.emit('before change')
+			blur(inside)
+			expect(onTouched).not.toHaveBeenCalled()
+
+			blur(outside)
+			expect(onTouched).toHaveBeenCalledTimes(1)
+
+			const latestTouched = vi.fn()
+			const onChange = vi.fn()
+			accessor.registerOnChange(onChange)
+			accessor.registerOnTouched(latestTouched)
+			accessor.writeValue('from form')
+
+			blur(outside)
+			outputOf('valueChange')?.emit('typed')
+
+			expect(syncEvents).toHaveBeenCalledTimes(1)
+			expect(onTouched).toHaveBeenCalledTimes(1)
+			expect(latestTouched).toHaveBeenCalledTimes(1)
+			expect(onChange).toHaveBeenCalledExactlyOnceWith('typed')
+
+			fixture.destroy()
+			blur(outside)
+			outputOf('valueChange')?.emit('removed')
+
+			expect(stop).toHaveBeenCalledTimes(1)
+			expect(latestTouched).toHaveBeenCalledTimes(1)
+			expect(onChange).toHaveBeenCalledTimes(1)
+		},
+	)
+
 	it('supports formControlName, updateOn blur, internal focus moves and non-nullable reset', async () => {
 		const fixture = TestBed.createComponent(GroupHost)
 		fixture.detectChanges()
