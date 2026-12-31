@@ -238,7 +238,33 @@ describe.each(CHECKABLES)('%s · серверный рендер', (_name, { ren
 	})
 })
 
-describe.each(CHECKABLES)('%s · form reset', (_name, { withCtrl }) => {
+describe.each(CHECKABLES)('%s · form reset', (_name, { withCtrl, render }) => {
+	it.each([true, false])(
+		'keeps the edit across a repeated value prop (%s) until reset',
+		async (value) => {
+			const changed = vi.fn()
+			const content = () => <form>{render({ value, onChangeValue: changed })}</form>
+			const view = mount(content())
+			const input = field(view.root())
+			const form = find(view.container, 'form', HTMLFormElement)
+
+			click(input)
+			view.render(content())
+
+			expect(field(view.root())).toBe(input)
+			expect(input.checked).toBe(!value)
+			expect(input.defaultChecked).toBe(value)
+
+			await act(async () => form.reset())
+
+			expect(input.checked).toBe(value)
+			expect(changed.mock.calls).toEqual([
+				[{ oldValue: value, newValue: !value }],
+				[{ oldValue: !value, newValue: value }],
+			])
+		},
+	)
+
 	it.each([true, false])(
 		'keeps the initial checked state (%s) after a click',
 		async (initial) => {

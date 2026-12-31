@@ -253,6 +253,7 @@ describe('Input · значение', () => {
 			expect(ctrl.value).toBe(value)
 			expect(input.value).toBe(value)
 			expect([input.selectionStart, input.selectionEnd]).toEqual([1, value.length - 1])
+			expect(input.selectionDirection).toBe('backward')
 			expect(changed).not.toHaveBeenCalled()
 
 			insert('z')

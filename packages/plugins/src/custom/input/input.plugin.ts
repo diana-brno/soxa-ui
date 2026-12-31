@@ -5,12 +5,17 @@ import { TElementPlugin } from '../element'
 import { fieldOf } from './field'
 import type { TInputPluginEvents } from './types'
 
-type TSelection = Parameters<HTMLInputElement['setSelectionRange']>
+type TSelection = {
+	event: Event
+	text: string
+	range: Parameters<HTMLInputElement['setSelectionRange']>
+}
 
 export class TInputPlugin extends TBasePlugin<any, TInputPluginEvents> {
 	private _input: HTMLInputElement | HTMLTextAreaElement | null = null
 	private _instance: ITextInputControl | null = null
 	private _selection?: TSelection
+	private _expiry?: ReturnType<typeof setTimeout>
 	private _onInput = this._handleInput.bind(this)
 
 	override install(ctx: IPluginContext): void {
@@ -31,6 +36,7 @@ export class TInputPlugin extends TBasePlugin<any, TInputPluginEvents> {
 			// Save native text before parent controls react and render the field again.
 			input.addEventListener('beforeinput', this._onBeforeInput, true)
 			input.addEventListener('input', this._onInput, true)
+			input.addEventListener('blur', this._clearSelection)
 		})
 
 		elementPlugin?.events.on('removed', () => {
@@ -49,17 +55,32 @@ export class TInputPlugin extends TBasePlugin<any, TInputPluginEvents> {
 	}
 
 	/** A rejected replacement must restore the selection the browser has already collapsed. */
-	private readonly _onBeforeInput = (): void => {
+	private readonly _onBeforeInput = (event: Event): void => {
+		this._clearSelection()
+
 		const input = this._input
 
-		if (!input) return
+		if (!input || event.defaultPrevented) return
 
 		const { selectionStart, selectionEnd, selectionDirection } = input
 
-		this._selection =
-			selectionStart === null || selectionEnd === null
-				? undefined
-				: [selectionStart, selectionEnd, selectionDirection ?? 'none']
+		if (selectionStart === null || selectionEnd === null) return
+
+		this._selection = {
+			event,
+			text: input.value,
+			range: [selectionStart, selectionEnd, selectionDirection ?? 'none'],
+		}
+
+		// A canceled or ineffective edit may never fire input. A microtask can run between the events.
+		this._expiry = setTimeout(this._clearSelection, 0)
+	}
+
+	private readonly _clearSelection = (): void => {
+		if (this._expiry !== undefined) clearTimeout(this._expiry)
+
+		this._expiry = undefined
+		this._selection = undefined
 	}
 
 	private _handleInput(event: Event): void {
@@ -67,7 +88,7 @@ export class TInputPlugin extends TBasePlugin<any, TInputPluginEvents> {
 		const input = this._input
 		const selection = this._selection
 
-		this._selection = undefined
+		this._clearSelection()
 
 		if (!instance || !input) return
 
@@ -87,14 +108,21 @@ export class TInputPlugin extends TBasePlugin<any, TInputPluginEvents> {
 
 		input.value = text
 
-		if (selection && instance.value === previous) {
-			input.setSelectionRange(...selection)
+		if (!selection || selection.event.defaultPrevented || selection.text !== text) return
+		if (instance.value !== previous || this._input !== input) return
+
+		// Setting a selection can reclaim focus after a veto handler moved it elsewhere.
+		const root = input.getRootNode()
+
+		if ('activeElement' in root && root.activeElement === input) {
+			input.setSelectionRange(...selection.range)
 		}
 	}
 
 	private _removeInputListener(): void {
 		if (this._input) {
-			this._selection = undefined
+			this._clearSelection()
+			this._input.removeEventListener('blur', this._clearSelection)
 			this._input.removeEventListener('beforeinput', this._onBeforeInput, true)
 			this._input.removeEventListener('input', this._onInput, true)
 		}
