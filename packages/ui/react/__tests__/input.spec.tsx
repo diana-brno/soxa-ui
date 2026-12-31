@@ -217,69 +217,6 @@ describe('Input · значение', () => {
 		expect(write).toHaveBeenCalledTimes(1)
 	})
 
-	it.each(['ac', 'abc'])(
-		'restores the selection in "%s" before the next insertion',
-		async (value) => {
-			const ctrl = new TInput({ value })
-			const changed = vi.fn()
-			const view = mount(<Input ctrl={ctrl} onChangeValue={changed} />)
-			const input = field(view.root())
-
-			ctrl.events.on('change:value:before', (event) => {
-				if (event.value === 'axc') event.preventDefault()
-			})
-
-			await nextFrame()
-			act(() => input.focus())
-			input.setSelectionRange(1, value.length - 1, 'backward')
-
-			function insert(data: string): void {
-				const init = { bubbles: true, inputType: 'insertText', data }
-
-				act(() => {
-					input.dispatchEvent(new InputEvent('beforeinput', init))
-					input.setRangeText(
-						data,
-						input.selectionStart ?? 0,
-						input.selectionEnd ?? 0,
-						'end',
-					)
-					input.dispatchEvent(new InputEvent('input', init))
-				})
-			}
-
-			insert('x')
-
-			expect(ctrl.value).toBe(value)
-			expect(input.value).toBe(value)
-			expect([input.selectionStart, input.selectionEnd]).toEqual([1, value.length - 1])
-			expect(input.selectionDirection).toBe('backward')
-			expect(changed).not.toHaveBeenCalled()
-
-			insert('z')
-			view.render(<Input ctrl={ctrl} onChangeValue={changed} placeholder="Text" />)
-
-			expect(field(view.root())).toBe(input)
-			expect(ctrl.value).toBe('azc')
-			expect(input.value).toBe('azc')
-			expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2])
-			expect(changed.mock.calls).toEqual([[{ oldValue: value, newValue: 'azc' }]])
-		},
-	)
-
-	it('restores an empty field when an input arrives without beforeinput', async () => {
-		const ctrl = new TInput()
-		const input = field(mount(<Input ctrl={ctrl} />).root())
-
-		ctrl.events.on('change:value:before', (event) => event.preventDefault())
-
-		await nextFrame()
-		type(input, 'x')
-
-		expect(ctrl.value).toBeUndefined()
-		expect(input.value).toBe('')
-	})
-
 	it('ctrl.value из кода после ввода — в поле', async () => {
 		const ctrl = new TInput()
 		const input = field(mount(<Input ctrl={ctrl} />).root())

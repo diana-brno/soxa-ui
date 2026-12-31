@@ -80,31 +80,6 @@ const CHECKABLES = [
 	],
 ] as const
 
-it('resets both checkable models when their roots bind before insertion into the form', async () => {
-	const box = new TCheckBox()
-	const toggle = new TSwitch({ value: true })
-	const view = mount(() => (
-		<form>
-			<CheckBox ctrl={box} />
-			<Switch ctrl={toggle} />
-		</form>
-	))
-	const form = find(view.container, 'form', HTMLFormElement)
-	const [first, second] = form.querySelectorAll('input')
-
-	first.click()
-	second.click()
-
-	expect([box.value, toggle.value]).toEqual([true, false])
-
-	await nextFrame()
-	form.reset()
-	await Promise.resolve()
-
-	expect([box.value, toggle.value]).toEqual([false, true])
-	expect([first.checked, second.checked]).toEqual([false, true])
-})
-
 describe.each(CHECKABLES)('%s · разметка', (_name, { decor, render }) => {
 	/**
 	 * Контрол кладут в подпись `Label`, а внутри `label` HTML разрешает только

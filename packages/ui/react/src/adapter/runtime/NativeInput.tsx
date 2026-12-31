@@ -46,19 +46,14 @@ function toProperties(live: TNativeInputLive): TProperties {
 
 export function NativeInput({ live, ...attributes }: TNativeInputProps): ReactElement {
 	const node = useRef<HTMLInputElement>(null)
-	const properties = toProperties(live)
-	const { value, checked, indeterminate } = properties
-
+	const { value, checked, indeterminate } = toProperties(live)
 	// The markup gets the first text only. A later `defaultValue` React writes
 	// into the `value` attribute, and an input the user has not edited shows it
 	// with the caret at the start: the property found the text already there
 	// and was not written, and typing after a choice in Select went before the
 	// chosen text. Vue writes the property, and the caret goes to the end, as
 	// after any write of a script (benchmarks/parity/README.md)
-	const initial = useRef(properties)
-
-	// A checkbox resets to its mounted value. Radio selection belongs to the group.
-	const defaultChecked = attributes.type === 'checkbox' ? initial.current.checked : checked
+	const initial = useRef(value)
 
 	useLayoutEffect(() => {
 		const input = node.current
@@ -66,8 +61,7 @@ export function NativeInput({ live, ...attributes }: TNativeInputProps): ReactEl
 		if (!input) return
 
 		if (value !== undefined && input.value !== value) input.value = value
-
-		// React tracks radio changes through the setter, even when the browser already selected it.
+		// И совпавшую с узлом: запись сообщает отметку React
 		if (checked !== undefined) input.checked = checked
 		if (indeterminate !== undefined && input.indeterminate !== indeterminate) {
 			input.indeterminate = indeterminate
@@ -75,11 +69,6 @@ export function NativeInput({ live, ...attributes }: TNativeInputProps): ReactEl
 	}, [value, checked, indeterminate])
 
 	return (
-		<input
-			{...attributes}
-			ref={node}
-			defaultValue={initial.current.value}
-			defaultChecked={defaultChecked}
-		/>
+		<input {...attributes} ref={node} defaultValue={initial.current} defaultChecked={checked} />
 	)
 }
