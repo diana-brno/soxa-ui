@@ -1,4 +1,4 @@
-import { TPluginBundle } from '@soxa-ui/plugins'
+import { TElementPlugin, TPluginBundle } from '@soxa-ui/plugins'
 /**
  * Frame в React: слой поверх страницы.
  *
@@ -202,34 +202,212 @@ describe('Frame · телепорт', () => {
 		expect(bundles).toHaveLength(0)
 	})
 
-	/**
-	 * Содержимое живёт, пока жив Teleport: цель, пропавшая на лету, вынимает
-	 * панель из документа, а вернувшаяся получает тот же узел — как при смене
-	 * цели.
-	 */
-	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
-		const first = section('first')
+	it.each(['#missing', '[bad', '#123', '['])(
+		'remounts the panel after the missing or invalid target %s',
+		(missing) => {
+			const first = section('first')
+			const panel = (target: string) => (
+				<Frame target={target} visible>
+					<input className="so-test-field" />
+				</Frame>
+			)
+
+			const { render } = mount(panel('#first'))
+			const node = frame()
+			const input = field(node)
+
+			render(panel(missing))
+
+			expect(document.querySelector('.so-frame')).toBeNull()
+			expect(first.children).toHaveLength(0)
+
+			render(panel('body > section#first'))
+
+			expect(frame()).not.toBe(node)
+			expect(first.contains(frame())).toBe(true)
+			expect(field(frame())).not.toBe(input)
+			expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		},
+	)
+
+	it('reads the target at render and subscription without notifying on subscribe', () => {
+		section('layers')
+		const query = vi.spyOn(document, 'querySelector')
+
+		try {
+			const { render } = mount(<Frame target="section#layers" visible />)
+
+			expect(
+				query.mock.calls.filter(([selector]) => selector === 'section#layers'),
+			).toHaveLength(2)
+
+			query.mockClear()
+			render(<Frame target="section#other" contained visible />)
+
+			expect(query.mock.calls.some(([selector]) => selector === 'section#other')).toBe(false)
+		} finally {
+			query.mockRestore()
+		}
+	})
+
+	it('finds a sibling declared after the panel in the same render', async () => {
+		const { container } = mount(
+			<>
+				<Frame visible target="#sibling" />
+				<section id="sibling" />
+			</>,
+		)
+		await act(async () => {})
+
+		expect(container.querySelector('#sibling .so-frame')).toBe(frame())
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+	})
+
+	it('follows late insertion, replacement and removal without a render from the parent', async () => {
+		const bundles: TPluginBundle[] = []
+		const onBundleCreate = (value: unknown) => {
+			if (value instanceof TPluginBundle) bundles.push(value)
+		}
 		const panel = (target: string) => (
-			<Frame target={target} visible>
-				<input className="so-test-field" />
+			<Frame visible target={target} onBundleCreate={onBundleCreate} />
+		)
+		const { render } = mount(panel('#first'))
+		await Promise.resolve()
+
+		const plugin = bundles[0]?.get(TElementPlugin)
+		expect(plugin?.element).toBeNull()
+		expect(document.querySelector('.so-frame')).toBeNull()
+
+		const first = document.createElement('section')
+		first.id = 'first'
+		await act(async () => {
+			document.body.append(first)
+		})
+
+		const node = frame()
+		expect(first.contains(node)).toBe(true)
+		expect(plugin?.element).toBe(node)
+
+		const replacement = document.createElement('section')
+		replacement.id = 'first'
+		await act(async () => {
+			first.replaceWith(replacement)
+		})
+
+		expect(first.children).toHaveLength(0)
+		expect(replacement.contains(node)).toBe(true)
+		expect(plugin?.element).toBe(node)
+
+		await act(async () => {
+			replacement.remove()
+		})
+
+		expect(replacement.children).toHaveLength(0)
+		expect(plugin?.element).toBeNull()
+
+		await act(async () => {
+			document.body.append(first)
+		})
+
+		const restored = frame()
+		expect(restored).not.toBe(node)
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		expect(plugin?.element).toBe(restored)
+
+		render(panel('#second'))
+
+		expect(plugin?.element).toBeNull()
+
+		const second = document.createElement('section')
+		second.id = 'second'
+		await act(async () => {
+			document.body.append(second)
+		})
+
+		expect(frame()).not.toBe(restored)
+		expect(second.contains(frame())).toBe(true)
+		expect(plugin?.element).toBe(frame())
+
+		await act(async () => {
+			second.remove()
+		})
+		render(<></>)
+		await act(async () => {
+			document.body.append(second)
+		})
+
+		expect(second.children).toHaveLength(0)
+		expect(plugin?.element).toBeNull()
+	})
+
+	it('disposes nested contained content when the outer target disappears', async () => {
+		const host = document.createElement('section')
+		host.id = 'outer'
+		document.body.append(host)
+
+		const bundles: TPluginBundle[] = []
+		const onBundleCreate = (value: unknown) => {
+			if (value instanceof TPluginBundle) bundles.push(value)
+		}
+
+		const tree = (contained: boolean) => (
+			<Frame visible target="#outer">
+				<Frame visible contained={contained} onBundleCreate={onBundleCreate}>
+					<Button />
+				</Frame>
 			</Frame>
 		)
+		const { render } = mount(tree(false))
+		render(tree(true))
+		await Promise.resolve()
 
-		const { render } = mount(panel('#first'))
-		const node = frame()
-		const input = field(node)
+		const inner = bundles[0]?.get(TElementPlugin)
+		expect(inner?.element).toBe(host.querySelector('.so-frame .so-frame'))
+		expect(inner?.element?.isConnected).toBe(true)
 
-		render(panel(missing))
+		await act(async () => {
+			host.remove()
+		})
 
-		expect(document.querySelector('.so-frame')).toBeNull()
+		expect(inner?.element).toBeNull()
+
+		await act(async () => {
+			document.body.append(host)
+		})
+
+		expect(bundles).toHaveLength(2)
+		expect(bundles[1]?.get(TElementPlugin)?.element).toBe(
+			host.querySelector('.so-frame .so-frame'),
+		)
+		expect(host.querySelectorAll('.so-frame')).toHaveLength(2)
+	})
+
+	it('stops waiting for an obsolete selector and while contained', async () => {
+		const panel = (target: string, contained = false) => (
+			<Frame visible target={target} contained={contained} />
+		)
+		const { render, container } = mount(panel('#first'))
+		render(panel('#second'))
+
+		const first = document.createElement('section')
+		first.id = 'first'
+		await act(async () => {
+			document.body.append(first)
+		})
+
 		expect(first.children).toHaveLength(0)
+		expect(document.querySelector('.so-frame')).toBeNull()
 
-		render(panel('body > section#first'))
+		render(panel('#second', true))
 
-		expect(frame()).toBe(node)
-		expect(first.contains(node)).toBe(true)
-		expect(field(node)).toBe(input)
-		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		const second = document.createElement('section')
+		second.id = 'second'
+		await act(async () => {
+			document.body.append(second)
+		})
+
+		expect(second.children).toHaveLength(0)
+		expect(container.contains(frame())).toBe(true)
 	})
 
 	it('размонтирование убирает узел из цели', () => {

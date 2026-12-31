@@ -516,6 +516,49 @@ describe('закрытие пользователем', () => {
 		expect(document.activeElement).toBe(opener())
 	})
 
+	it('ignores Escape on the old panel and listens on the remounted panel', async () => {
+		const host = document.createElement('section')
+		host.id = 'layers'
+		document.body.append(host)
+
+		const { reasons, onCloseBefore } = recorder()
+		const page = await render({ props: { target: '#layers', onCloseBefore } })
+		await open(page)
+
+		const root = panel()
+		expect(root.contains(document.activeElement)).toBe(true)
+
+		host.remove()
+		await Promise.resolve()
+		await nextFrame()
+
+		opener().focus()
+		const detachedEscape = new KeyboardEvent('keydown', {
+			key: 'Escape',
+			bubbles: true,
+			cancelable: true,
+		})
+		root.dispatchEvent(detachedEscape)
+
+		expect(document.activeElement).toBe(opener())
+		expect(detachedEscape.defaultPrevented).toBe(false)
+		expect(reasons).toEqual([])
+
+		document.body.append(host)
+		await Promise.resolve()
+		await nextFrame()
+		await nextFrame()
+
+		const restored = panel()
+		expect(restored).not.toBe(root)
+		expect(document.activeElement).toBe(opener())
+
+		restored.focus()
+		expect(document.activeElement).toBe(restored)
+		expect(press('Escape').defaultPrevented).toBe(true)
+		expect(reasons).toEqual(['escape'])
+	})
+
 	it('Escape — причина escape, клавиша погашена', async () => {
 		const { reasons, onCloseBefore } = recorder()
 		const page = await render({ props: { onCloseBefore } })
@@ -947,10 +990,10 @@ describe('Solid', () => {
 
 		setTarget('#layers')
 
-		expect(panel()).toBe(root)
-		expect(backdrop()).toBe(shade)
-		expect(host.contains(root)).toBe(true)
-		expect(shade.nextElementSibling).toBe(root)
+		expect(panel()).not.toBe(root)
+		expect(backdrop()).not.toBe(shade)
+		expect(host.contains(panel())).toBe(true)
+		expect(backdrop().nextElementSibling).toBe(panel())
 	})
 
 	it('цели нет — нет ни окна, ни подложки', () => {

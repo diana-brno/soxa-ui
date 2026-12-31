@@ -4,9 +4,19 @@
  * те же узлы. AGENTS.md (Solid), «Teleport».
  */
 
-import { Show, children, getOwner, runWithOwner, type ChildrenReturn, type JSX } from 'solid-js'
+import {
+	Show,
+	children,
+	createRenderEffect,
+	createSignal,
+	getOwner,
+	onCleanup,
+	runWithOwner,
+	type ChildrenReturn,
+	type JSX,
+} from 'solid-js'
 import { Portal, isServer } from 'solid-js/web'
-import { resolveTargetElement } from '@soxa-ui/plugins'
+import { watchTargetElement } from '@soxa-ui/plugins'
 
 export type TTeleportProps = {
 	/** Селектор цели: `body`, `#layers`. */
@@ -17,23 +27,47 @@ export type TTeleportProps = {
 }
 
 export function Teleport(props: TTeleportProps): JSX.Element {
-	const owner = getOwner()
-	let resolved: ChildrenReturn | undefined
+	// Undefined means inline, null means absent. A direct move never crosses the absent state.
+	const [target, setTarget] = createSignal<Element | null | undefined>(
+		props.disabled ? undefined : null,
+	)
 
-	// Содержимое одно на обе ветки: мемо — с первым чтением, под владельцем
-	// Teleport. Без мемо `runWithOwner` возвращается, только когда сборка
-	// бросила и ошибку взяла граница ошибок
-	const content = (): JSX.Element => {
-		resolved ??= runWithOwner(owner, () => children(() => props.children))
+	if (!isServer) {
+		createRenderEffect(() => {
+			if (props.disabled) {
+				setTarget(undefined)
+				return
+			}
 
-		return resolved?.()
+			const watch = watchTargetElement(document, props.to, setTarget)
+			onCleanup(watch.unsubscribe)
+			setTarget(watch.current)
+		})
+	}
+
+	// The outer Show owns the memo. Losing the destination disposes all nested
+	// components, while changing between two destinations keeps the same nodes.
+	function Placed(): JSX.Element {
+		const owner = getOwner()
+		let resolved: ChildrenReturn | undefined
+
+		// Defer the first read until Portal has entered its hydration context.
+		const content = (): JSX.Element => {
+			resolved ??= runWithOwner(owner, () => children(() => props.children))
+
+			return resolved?.()
+		}
+
+		return (
+			<Show when={target()} fallback={content()}>
+				{(host) => <Portal mount={host()}>{content()}</Portal>}
+			</Show>
+		)
 	}
 
 	return (
-		<Show when={!props.disabled} fallback={content()}>
-			<Show when={isServer ? null : resolveTargetElement(document, props.to)}>
-				{(target) => <Portal mount={target()}>{content()}</Portal>}
-			</Show>
+		<Show when={target() !== null}>
+			<Placed />
 		</Show>
 	)
 }
