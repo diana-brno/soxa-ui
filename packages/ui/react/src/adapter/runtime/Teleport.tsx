@@ -4,7 +4,7 @@
  * двигается она, а не узлы React. AGENTS.md (React), «Teleport».
  */
 
-import { Activity, useCallback, useInsertionEffect, useState, useSyncExternalStore } from 'react'
+import { useInsertionEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { resolveTargetElement, watchTargetElement } from '@soxa-ui/plugins'
@@ -12,17 +12,28 @@ import { resolveTargetElement, watchTargetElement } from '@soxa-ui/plugins'
 // Only the server and the hydrating render use undefined. A missing client target is null.
 const serverTarget = () => undefined
 
-function useTarget(selector: string | undefined) {
-	const subscribe = useCallback(
-		(notify: () => void) => watchTargetElement(document, selector, notify),
-		[selector],
-	)
+/** Read once per render snapshot. Subscription reconciles changes made during commit. */
+function targetStore(selector: string | undefined) {
+	let current: Element | null | undefined
 
-	return useSyncExternalStore(
-		subscribe,
-		() => resolveTargetElement(document, selector),
-		serverTarget,
-	)
+	return {
+		getSnapshot(): Element | null {
+			if (current === undefined) current = resolveTargetElement(document, selector)
+
+			return current
+		},
+
+		subscribe(notify: () => void): () => void {
+			const watch = watchTargetElement(document, selector, (target) => {
+				current = target
+				notify()
+			})
+
+			current = watch.current
+
+			return watch.unsubscribe
+		},
+	}
 }
 
 /** Стиль обёртки и узла места: своей коробки у них нет. */
@@ -107,7 +118,9 @@ class TTeleportWrapper {
 }
 
 export function Teleport({ to, disabled = false, children }: TTeleportProps): ReactNode {
-	const snapshot = useTarget(disabled ? undefined : to)
+	const selector = disabled ? undefined : to
+	const store = useMemo(() => targetStore(selector), [selector])
+	const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, serverTarget)
 	const client = snapshot !== undefined
 	const target = snapshot ?? null
 	const [wrapper] = useState(() => new TTeleportWrapper())
@@ -122,19 +135,14 @@ export function Teleport({ to, disabled = false, children }: TTeleportProps): Re
 	// Раньше, чем React привяжет ref узлов панели
 	useInsertionEffect(() => wrapper.enter(into), [wrapper, into])
 
-	if (phase === 'none') return null
+	if (phase === 'none' || (!disabled && !target)) return null
 
 	if (phase === 'placed') return children
 
 	return (
 		<>
 			{disabled ? <div ref={wrapper.place} style={CONTENTS} /> : null}
-			{/* Keep DOM and component state while React detaches refs and effects off screen. */}
-			{createPortal(
-				<Activity mode={disabled || target ? 'visible' : 'hidden'}>{children}</Activity>,
-				wrapper.node,
-				PORTAL_KEY,
-			)}
+			{createPortal(children, wrapper.node, PORTAL_KEY)}
 		</>
 	)
 }

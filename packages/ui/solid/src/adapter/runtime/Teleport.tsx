@@ -7,7 +7,6 @@
 import {
 	Show,
 	children,
-	createMemo,
 	createRenderEffect,
 	createSignal,
 	getOwner,
@@ -18,7 +17,6 @@ import {
 } from 'solid-js'
 import { Portal, isServer } from 'solid-js/web'
 import { watchTargetElement } from '@soxa-ui/plugins'
-import { TeleportPlacement } from './teleport-context'
 
 export type TTeleportProps = {
 	/** Селектор цели: `body`, `#layers`. */
@@ -29,10 +27,10 @@ export type TTeleportProps = {
 }
 
 export function Teleport(props: TTeleportProps): JSX.Element {
-	// Publish placement in one write. Switching from contained to an existing
-	// host must not briefly detach the panel's plugins.
-	const [target, setTarget] = createSignal<Element | null | undefined>(null)
-	const placed = createMemo(() => target() !== null)
+	// Undefined means inline, null means absent. A direct move never crosses the absent state.
+	const [target, setTarget] = createSignal<Element | null | undefined>(
+		props.disabled ? undefined : null,
+	)
 
 	if (!isServer) {
 		createRenderEffect(() => {
@@ -41,30 +39,35 @@ export function Teleport(props: TTeleportProps): JSX.Element {
 				return
 			}
 
-			onCleanup(watchTargetElement(document, props.to, setTarget))
+			const watch = watchTargetElement(document, props.to, setTarget)
+			onCleanup(watch.unsubscribe)
+			setTarget(watch.current)
 		})
 	}
 
-	const owner = getOwner()
-	let resolved: ChildrenReturn | undefined
+	// The outer Show owns the memo. Losing the destination disposes all nested
+	// components, while changing between two destinations keeps the same nodes.
+	function Placed(): JSX.Element {
+		const owner = getOwner()
+		let resolved: ChildrenReturn | undefined
 
-	// Resolve lazily under the Teleport owner so switching hosts preserves inputs.
-	// The provider lets the same nodes release their bindings while detached.
-	const content = (): JSX.Element => {
-		resolved ??= runWithOwner(owner, () =>
-			children(() => (
-				<TeleportPlacement.Provider value={placed}>
-					{props.children}
-				</TeleportPlacement.Provider>
-			)),
+		// Defer the first read until Portal has entered its hydration context.
+		const content = (): JSX.Element => {
+			resolved ??= runWithOwner(owner, () => children(() => props.children))
+
+			return resolved?.()
+		}
+
+		return (
+			<Show when={target()} fallback={content()}>
+				{(host) => <Portal mount={host()}>{content()}</Portal>}
+			</Show>
 		)
-
-		return resolved?.()
 	}
 
 	return (
-		<Show when={!props.disabled} fallback={content()}>
-			<Show when={target()}>{(host) => <Portal mount={host()}>{content()}</Portal>}</Show>
+		<Show when={target() !== null}>
+			<Placed />
 		</Show>
 	)
 }

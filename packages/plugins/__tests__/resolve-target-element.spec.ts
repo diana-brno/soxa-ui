@@ -75,18 +75,20 @@ describe('resolveTargetElement', () => {
 })
 
 describe('watchTargetElement', () => {
-	it('shares lookups, skips moves and stops after the last listener', async () => {
+	it('separates the initial read from notifications and shares subsequent lookups', async () => {
 		const scope = iframeDocument()
 		const query = vi.spyOn(scope, 'querySelector')
 		const first = vi.fn()
 		const second = vi.fn()
-		const stopFirst = watchTargetElement(scope, '#host', first)
-		const stopSecond = watchTargetElement(scope, '#host', second)
-		onTestFinished(stopFirst)
-		onTestFinished(stopSecond)
+		const one = watchTargetElement(scope, 'section#host', first)
+		const two = watchTargetElement(scope, 'section#host', second)
+		onTestFinished(one.unsubscribe)
+		onTestFinished(two.unsubscribe)
 
-		expect(first).toHaveBeenCalledWith(null)
-		expect(second).toHaveBeenCalledWith(null)
+		expect(one.current).toBeNull()
+		expect(two.current).toBeNull()
+		expect(first).not.toHaveBeenCalled()
+		expect(second).not.toHaveBeenCalled()
 		query.mockClear()
 
 		const host = scope.createElement('section')
@@ -95,59 +97,135 @@ describe('watchTargetElement', () => {
 		await Promise.resolve()
 
 		expect(query).toHaveBeenCalledTimes(1)
-		expect(first).toHaveBeenLastCalledWith(host)
-		expect(second).toHaveBeenLastCalledWith(host)
+		expect(first).toHaveBeenCalledExactlyOnceWith(host)
+		expect(second).toHaveBeenCalledExactlyOnceWith(host)
 
-		stopFirst()
+		one.unsubscribe()
 		scope.body.prepend(host)
 		await Promise.resolve()
 
 		expect(query).toHaveBeenCalledTimes(1)
-		expect(second).toHaveBeenCalledTimes(2)
+		expect(second).toHaveBeenCalledTimes(1)
 
 		host.remove()
 		await Promise.resolve()
 
-		expect(first).toHaveBeenCalledTimes(2)
+		expect(first).toHaveBeenCalledTimes(1)
 		expect(second).toHaveBeenLastCalledWith(null)
 
-		stopSecond()
+		two.unsubscribe()
 		query.mockClear()
 		scope.body.append(host)
 		await Promise.resolve()
 
 		expect(query).not.toHaveBeenCalled()
-		expect(second).toHaveBeenCalledTimes(3)
+		expect(second).toHaveBeenCalledTimes(2)
 	})
 
 	it('reconciles a host inserted and removed between two subscriptions and delivery', async () => {
 		const scope = iframeDocument()
 		const first = vi.fn()
 		const second = vi.fn()
-		onTestFinished(watchTargetElement(scope, '#host', first))
+		onTestFinished(watchTargetElement(scope, '#host', first).unsubscribe)
 
 		const host = scope.createElement('section')
 		host.id = 'host'
 		scope.body.append(host)
-		onTestFinished(watchTargetElement(scope, '#host', second))
+		const watch = watchTargetElement(scope, '#host', second)
+		onTestFinished(watch.unsubscribe)
 		host.remove()
 		await Promise.resolve()
 
-		expect(first).toHaveBeenCalledTimes(1)
-		expect(second).toHaveBeenNthCalledWith(1, host)
-		expect(second).toHaveBeenNthCalledWith(2, null)
+		expect(watch.current).toBe(host)
+		expect(first).not.toHaveBeenCalled()
+		expect(second).toHaveBeenCalledExactlyOnceWith(null)
 	})
 
-	it('does not retry invalid selectors on DOM changes', async () => {
+	it('skips cancelled listeners and leaves new subscriptions out of the current delivery', async () => {
 		const scope = iframeDocument()
+		const cancelled = vi.fn()
+		const late = vi.fn()
 		const query = vi.spyOn(scope, 'querySelector')
-		const listen = vi.fn()
-		onTestFinished(watchTargetElement(scope, '#123', listen))
+		const first = watchTargetElement(scope, '#host', () => {
+			second.unsubscribe()
+			onTestFinished(watchTargetElement(scope, 'section.late', late).unsubscribe)
+		})
+		const second = watchTargetElement(scope, '#host', cancelled)
+		onTestFinished(first.unsubscribe)
+		onTestFinished(second.unsubscribe)
 
-		scope.body.append(scope.createElement('div'))
+		const host = scope.createElement('section')
+		host.id = 'host'
+		scope.body.append(host)
 		await Promise.resolve()
 
-		expect(query).toHaveBeenCalledTimes(1)
-		expect(listen).toHaveBeenCalledExactlyOnceWith(null)
+		expect(cancelled).not.toHaveBeenCalled()
+		expect(late).not.toHaveBeenCalled()
+		expect(query.mock.calls.filter(([selector]) => selector === 'section.late')).toHaveLength(1)
 	})
+
+	it('uses the ID index while waiting for a missing host in standards mode', async () => {
+		const scope = document.implementation.createHTMLDocument()
+		const query = vi.spyOn(scope, 'querySelector')
+		const listen = vi.fn()
+		const watch = watchTargetElement(scope, '#host', listen)
+		onTestFinished(watch.unsubscribe)
+		query.mockClear()
+
+		scope.body.append(scope.createElement('span'))
+		await Promise.resolve()
+
+		const host = scope.createElement('section')
+		host.id = 'host'
+		scope.body.append(host)
+		await Promise.resolve()
+
+		expect(query).not.toHaveBeenCalled()
+		expect(listen).toHaveBeenCalledExactlyOnceWith(host)
+	})
+
+	it('observes only direct children of html for the default body target', async () => {
+		const scope = iframeDocument()
+		const Observer = scope.defaultView?.MutationObserver ?? MutationObserver
+		const observe = vi.spyOn(Observer.prototype, 'observe')
+		onTestFinished(() => {
+			observe.mockRestore()
+		})
+
+		const listen = vi.fn()
+		const watch = watchTargetElement(scope, 'body', listen)
+		onTestFinished(watch.unsubscribe)
+
+		expect(watch.current).toBe(scope.body)
+		expect(observe).toHaveBeenCalledExactlyOnceWith(scope.documentElement, {
+			childList: true,
+			subtree: false,
+		})
+		expect(listen).not.toHaveBeenCalled()
+
+		const next = scope.createElement('body')
+		scope.body.replaceWith(next)
+		await Promise.resolve()
+
+		expect(listen).toHaveBeenCalledExactlyOnceWith(next)
+	})
+
+	it.each(['#123', undefined, ''])(
+		'does not notify or retry an inert selector %s',
+		async (selector) => {
+			const scope = iframeDocument()
+			const query = vi.spyOn(scope, 'querySelector')
+			const listen = vi.fn()
+			const watch = watchTargetElement(scope, selector, listen)
+			onTestFinished(watch.unsubscribe)
+			query.mockClear()
+
+			scope.body.append(scope.createElement('div'))
+			await Promise.resolve()
+
+			expect(watch.current).toBeNull()
+			expect(query).not.toHaveBeenCalled()
+			expect(listen).not.toHaveBeenCalled()
+		},
+	)
 })

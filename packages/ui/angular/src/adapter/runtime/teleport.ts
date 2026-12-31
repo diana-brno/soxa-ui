@@ -120,13 +120,15 @@ export function teleportRoot(
 			const contained = place.contained()
 			const selector = contained ? null : place.target()
 
-			onCleanup(
-				watchTargetElement(document, selector, (target) => {
-					wanted = target
-					placed.set(contained || target !== null)
-					settle()
-				}),
-			)
+			const update = (target: Element | null): void => {
+				wanted = target
+				placed.set(contained || target !== null)
+				settle()
+			}
+
+			const watch = watchTargetElement(document, selector, update)
+			onCleanup(watch.unsubscribe)
+			update(watch.current)
 		},
 	})
 

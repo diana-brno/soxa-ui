@@ -516,7 +516,7 @@ describe('закрытие пользователем', () => {
 		expect(document.activeElement).toBe(opener())
 	})
 
-	it('ignores Escape on the detached panel and listens again after it returns', async () => {
+	it('ignores Escape on the old panel and listens on the remounted panel', async () => {
 		const host = document.createElement('section')
 		host.id = 'layers'
 		document.body.append(host)
@@ -549,11 +549,12 @@ describe('закрытие пользователем', () => {
 		await nextFrame()
 		await nextFrame()
 
-		expect(panel()).toBe(root)
+		const restored = panel()
+		expect(restored).not.toBe(root)
 		expect(document.activeElement).toBe(opener())
 
-		root.focus()
-		expect(document.activeElement).toBe(root)
+		restored.focus()
+		expect(document.activeElement).toBe(restored)
 		expect(press('Escape').defaultPrevented).toBe(true)
 		expect(reasons).toEqual(['escape'])
 	})
@@ -989,10 +990,10 @@ describe('Solid', () => {
 
 		setTarget('#layers')
 
-		expect(panel()).toBe(root)
-		expect(backdrop()).toBe(shade)
-		expect(host.contains(root)).toBe(true)
-		expect(shade.nextElementSibling).toBe(root)
+		expect(panel()).not.toBe(root)
+		expect(backdrop()).not.toBe(shade)
+		expect(host.contains(panel())).toBe(true)
+		expect(backdrop().nextElementSibling).toBe(panel())
 	})
 
 	it('цели нет — нет ни окна, ни подложки', () => {

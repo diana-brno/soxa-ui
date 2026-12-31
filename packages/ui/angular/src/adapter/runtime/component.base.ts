@@ -318,14 +318,14 @@ export abstract class TComponentBase<
 		return emitter
 	}
 
-	/** The root is removed by what removes it under Vue's `v-if`: `rendered=false` and `shownBy`. */
+	/** A layer without a destination keeps its host but releases its DOM bindings. */
 	private _presence(above: Signal<boolean>): Signal<boolean> {
-		const { hides, shownBy } = this._root
+		const { hides, shownBy, layer } = this._root
 
-		if (!hides && shownBy === undefined) return above
+		if (!layer && !hides && shownBy === undefined) return above
 
 		return computed(() => {
-			if (!above()) return false
+			if (!above() || (layer && !this.placed())) return false
 
 			const state: TStateSnapshot = this.state()
 

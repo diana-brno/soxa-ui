@@ -757,6 +757,43 @@ describe('закрытие пользователем', () => {
 		expect(document.activeElement).toBe(opener())
 	})
 
+	it('releases Escape and scroll lock when the target goes away', async () => {
+		const host = addTarget('layers')
+		const fixture = await render(Page, (page) => page.target.set('#layers'))
+		const page = fixture.componentInstance
+		await open(page)
+
+		const root = panel()
+		expect(document.documentElement.style.overflow).toBe('hidden')
+
+		host.remove()
+		await Promise.resolve()
+		await fixture.whenStable()
+
+		const escape = new KeyboardEvent('keydown', {
+			key: 'Escape',
+			bubbles: true,
+			cancelable: true,
+		})
+		root.dispatchEvent(escape)
+
+		expect(escape.defaultPrevented).toBe(false)
+		expect(page.reasons).toEqual([])
+		expect(document.documentElement.style.overflow).toBe('')
+
+		document.body.append(host)
+		await Promise.resolve()
+		await fixture.whenStable()
+		await nextFrame()
+
+		expect(panel()).toBe(root)
+		expect(document.documentElement.style.overflow).toBe('hidden')
+
+		root.focus()
+		expect(press('Escape').defaultPrevented).toBe(true)
+		expect(page.reasons).toEqual(['escape'])
+	})
+
 	it('Escape — причина escape, клавиша погашена', async () => {
 		const fixture = await render(Page)
 		const page = fixture.componentInstance

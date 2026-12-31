@@ -31,26 +31,42 @@ type TSelection = {
 	/** Undefined while subscribers have seen different hosts in the same mutation batch. */
 	target: Element | null | undefined
 	readonly listeners: Set<TListener>
+	readonly id: string | null
 }
 
-const watches = new WeakMap<Document, TTargetWatch>()
+type TUpdate = {
+	readonly selection: TSelection
+	readonly listeners: TListener[]
+	readonly next: Element | null
+}
 
-/** Shares one child-list observer per document and one lookup per affected selector. */
+const watches = new WeakMap<Document | Element, TTargetWatch>()
+
+/** Shares subscriptions by observation scope and resolves each affected selector once. */
 class TTargetWatch {
 	private readonly _selections = new Map<string, TSelection>()
 	private readonly _observer: MutationObserver
 
-	constructor(private readonly _document: Document) {
+	constructor(
+		private readonly _document: Document,
+		private readonly _scope: Document | Element,
+	) {
 		const Observer = _document.defaultView?.MutationObserver ?? MutationObserver
 		this._observer = new Observer((records) => this._refresh(records))
-		this._observer.observe(_document, { childList: true, subtree: true })
+		this._observer.observe(_scope, { childList: true, subtree: _scope === _document })
 	}
 
 	subscribe(selector: string, initial: Element | null, listen: TListener): () => void {
 		let selection = this._selections.get(selector)
 
 		if (!selection) {
-			selection = { target: initial, listeners: new Set() }
+			// In quirks mode CSS ID matching can be case-insensitive.
+			const id =
+				this._document.compatMode === 'CSS1Compat' && /^#[a-zA-Z_][\w-]*$/.test(selector)
+					? selector.slice(1)
+					: null
+
+			selection = { target: initial, listeners: new Set(), id }
 			this._selections.set(selector, selection)
 		} else if (selection.target !== initial) {
 			// A second subscriber can arrive between insertion and observer delivery.
@@ -66,13 +82,16 @@ class TTargetWatch {
 			if (this._selections.size) return
 
 			this._observer.disconnect()
-			watches.delete(this._document)
+			watches.delete(this._scope)
 		}
 	}
 
 	private _refresh(records: MutationRecord[]): void {
 		const added = records.some((record) => record.addedNodes.length > 0)
 		const removed = records.some((record) => record.removedNodes.length > 0)
+
+		// Resolve the batch before delivering it. A listener can mount or remove other layers.
+		const updates: TUpdate[] = []
 
 		for (const [selector, selection] of this._selections) {
 			const current = selection.target
@@ -81,55 +100,58 @@ class TTargetWatch {
 			if (current === null && !added) continue
 			if (current && (!removed || this._document.contains(current))) continue
 
-			const next = resolveTargetElement(this._document, selector)
+			// A missing ID can stay pending for a long time. Use the document's ID index.
+			const next =
+				selection.id === null
+					? resolveTargetElement(this._document, selector)
+					: this._document.getElementById(selection.id)
+
 			if (current === next) continue
 
 			selection.target = next
-			for (const listen of selection.listeners) listen(next)
+			updates.push({ selection, listeners: [...selection.listeners], next })
+		}
+
+		for (const { selection, listeners, next } of updates) {
+			for (const listen of listeners) {
+				if (selection.listeners.has(listen)) listen(next)
+			}
 		}
 	}
 }
 
 /**
- * Reports the current target synchronously, then follows insertion of a missing
- * host and removal or replacement of a resolved host. Attribute changes alone
- * do not trigger a lookup. Empty and invalid selectors never start an observer.
+ * Captures the initial target and subscribes to later insertions, removals and
+ * replacements. Only subsequent changes call the listener. Attribute changes
+ * alone do not trigger a lookup. Empty and invalid selectors are inert.
  *
- * @returns A cleanup that stops delivery and releases the last document observer.
+ * @returns The initial element or null, and an idempotent cleanup.
  */
 export function watchTargetElement(
 	document: Document,
 	selector: string | null | undefined,
 	listen: TListener,
-): () => void {
-	const initial = selector ? queryTarget(document, selector) : undefined
+): { readonly current: Element | null; readonly unsubscribe: () => void } {
+	const current = selector ? queryTarget(document, selector) : undefined
 
-	if (!selector || initial === undefined) {
-		listen(null)
-		return () => {}
-	}
+	if (!selector || current === undefined) return { current: null, unsubscribe: () => {} }
 
-	let watch = watches.get(document)
+	// The default destination only needs child-list changes directly under html.
+	const scope = selector === 'body' ? (document.documentElement ?? document) : document
+	let watch = watches.get(scope)
 
 	if (!watch) {
-		watch = new TTargetWatch(document)
-		watches.set(document, watch)
+		watch = new TTargetWatch(document, scope)
+		watches.set(scope, watch)
 	}
 
-	let previous = initial
-	const stop = watch.subscribe(selector, initial, (target) => {
+	let previous = current
+	const unsubscribe = watch.subscribe(selector, current, (target) => {
 		if (target === previous) return
 
 		previous = target
 		listen(target)
 	})
 
-	try {
-		listen(initial)
-	} catch (error) {
-		stop()
-		throw error
-	}
-
-	return stop
+	return { current, unsubscribe }
 }

@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { getContext, untrack, type Snippet } from 'svelte'
+	import { untrack, type Snippet } from 'svelte'
 	import { createAttachmentKey, type Attachment } from 'svelte/attachments'
 	import { TRoleIcon } from '../common/icon'
 	import RoleIcon from '../common/RoleIcon.svelte'
 	import type { TRootAttributes } from '../common/root'
 	import { rootStyle, toNodeAttributes } from './root-style.svelte'
 	import { isTagComponent } from './tag'
-	import { TELEPORT_PLACEMENT } from './teleport-context'
 
 	type TDynamicProps = {
 		/**
@@ -28,13 +27,7 @@
 		children?: Snippet
 	}
 
-	const { rendered, tag, attributes, attach: bind, children }: TDynamicProps = $props()
-	const placed = getContext<(() => boolean) | undefined>(TELEPORT_PLACEMENT)
-
-	// Release DOM plugins and the consumer ref without remounting portal content.
-	const attach = $derived(placed && !placed() ? detached : bind)
-
-	function detached(): void {}
+	const { rendered, tag, attributes, attach, children }: TDynamicProps = $props()
 
 	// One per component: a new one on the same node would take other properties for its own
 	const style = { [createAttachmentKey()]: rootStyle(() => attributes.style) }

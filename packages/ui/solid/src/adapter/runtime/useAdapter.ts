@@ -20,18 +20,14 @@ import {
 	createComputed,
 	createEffect,
 	createMemo,
-	createRenderEffect,
 	createSignal,
 	getOwner,
 	onCleanup,
 	onMount,
 	runWithOwner,
-	untrack,
-	useContext,
 	type Accessor,
 } from 'solid-js'
 import { isServer } from 'solid-js/web'
-import { TeleportPlacement } from './teleport-context'
 import {
 	collectionState,
 	type TJoinedState,
@@ -173,24 +169,13 @@ export function useAdapter<C extends IComponentContract, TProps extends object>(
 	const [rootElement, setRootElement] = createSignal<Element | null>(null)
 
 	// Unbinding is a cleanup of the node's owner: a tag change (`Root`) unbinds the previous node
-	const bind = (el: Element): void => {
+	const bindRef = (el: Element): void => {
 		adapter.bindElement(el)
 		setRootElement(el)
 
 		onCleanup(() => {
 			adapter.bindElement(null)
 			setRootElement(null)
-		})
-	}
-
-	const bindRef = (el: Element): void => {
-		const placed = useContext(TeleportPlacement)
-
-		if (!placed) return bind(el)
-
-		// A cached portal child keeps its owner when its host disappears.
-		createRenderEffect(() => {
-			if (placed()) untrack(() => bind(el))
 		})
 	}
 

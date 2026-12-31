@@ -136,40 +136,38 @@ describe('Frame · телепорт', () => {
 		expect(bundles).toHaveLength(0)
 	})
 
-	/**
-	 * Содержимое живёт, пока жив Teleport: цель, пропавшая на лету, вынимает
-	 * панель из документа, а вернувшаяся получает тот же узел — как при смене
-	 * цели.
-	 */
-	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
-		const first = document.createElement('section')
+	it.each(['#missing', '[bad', '#123', '['])(
+		'remounts the panel after the missing or invalid target %s',
+		(missing) => {
+			const first = document.createElement('section')
 
-		first.id = 'first'
-		document.body.append(first)
+			first.id = 'first'
+			document.body.append(first)
 
-		const [target, setTarget] = createSignal('#first')
+			const [target, setTarget] = createSignal('#first')
 
-		mount(() => (
-			<Frame target={target()} visible>
-				<input class="probe" />
-			</Frame>
-		))
+			mount(() => (
+				<Frame target={target()} visible>
+					<input class="probe" />
+				</Frame>
+			))
 
-		const node = frame()
-		const field = find(node, '.probe', HTMLInputElement)
+			const node = frame()
+			const field = find(node, '.probe', HTMLInputElement)
 
-		setTarget(missing)
+			setTarget(missing)
 
-		expect(document.querySelector('.so-frame')).toBeNull()
-		expect(first.children).toHaveLength(0)
+			expect(document.querySelector('.so-frame')).toBeNull()
+			expect(first.children).toHaveLength(0)
 
-		setTarget('body > section#first')
+			setTarget('body > section#first')
 
-		expect(frame()).toBe(node)
-		expect(first.contains(node)).toBe(true)
-		expect(node.querySelector('.probe')).toBe(field)
-		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
-	})
+			expect(frame()).not.toBe(node)
+			expect(first.contains(frame())).toBe(true)
+			expect(frame().querySelector('.probe')).not.toBe(field)
+			expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		},
+	)
 
 	it('finds a sibling declared after the panel in the same render', async () => {
 		const { container } = mount(() => (
@@ -226,9 +224,10 @@ describe('Frame · телепорт', () => {
 		document.body.append(first)
 		await Promise.resolve()
 
-		expect(frame()).toBe(node)
+		const restored = frame()
+		expect(restored).not.toBe(node)
 		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
-		expect(plugin?.element).toBe(node)
+		expect(plugin?.element).toBe(restored)
 
 		setTarget('#second')
 
@@ -239,8 +238,9 @@ describe('Frame · телепорт', () => {
 		document.body.append(second)
 		await Promise.resolve()
 
-		expect(second.contains(node)).toBe(true)
-		expect(plugin?.element).toBe(node)
+		expect(frame()).not.toBe(restored)
+		expect(second.contains(frame())).toBe(true)
+		expect(plugin?.element).toBe(frame())
 
 		second.remove()
 		await Promise.resolve()
@@ -250,6 +250,48 @@ describe('Frame · телепорт', () => {
 
 		expect(second.children).toHaveLength(0)
 		expect(plugin?.element).toBeNull()
+	})
+
+	it('disposes nested contained content when the outer target disappears', async () => {
+		const host = document.createElement('section')
+		host.id = 'outer'
+		document.body.append(host)
+
+		const bundles: TPluginBundle[] = []
+		const onBundleCreate = (value: unknown) => {
+			if (value instanceof TPluginBundle) bundles.push(value)
+		}
+
+		const [contained, setContained] = createSignal(false)
+		mount(() => (
+			<Frame visible target="#outer">
+				<Frame visible contained={contained()} onBundleCreate={onBundleCreate}>
+					<Button />
+				</Frame>
+			</Frame>
+		))
+		setContained(true)
+		await Promise.resolve()
+
+		const inner = bundles[0]?.get(TElementPlugin)
+		expect(inner?.element).toBe(host.querySelector('.so-frame .so-frame'))
+		expect(inner?.element?.isConnected).toBe(true)
+
+		host.remove()
+		await Promise.resolve()
+		await Promise.resolve()
+
+		expect(inner?.element).toBeNull()
+
+		document.body.append(host)
+		await Promise.resolve()
+		await Promise.resolve()
+
+		expect(bundles).toHaveLength(2)
+		expect(bundles[1]?.get(TElementPlugin)?.element).toBe(
+			host.querySelector('.so-frame .so-frame'),
+		)
+		expect(host.querySelectorAll('.so-frame')).toHaveLength(2)
 	})
 
 	it('stops waiting for an obsolete selector and while contained', async () => {

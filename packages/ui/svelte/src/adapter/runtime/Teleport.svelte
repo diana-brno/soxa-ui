@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { getAllContexts, mount, unmount, untrack } from 'svelte'
 	import { watchTargetElement } from '@soxa-ui/plugins'
-	import { TELEPORT_PLACEMENT } from './teleport-context'
 	// Keep the self-import distinct from the component name emitted by svelte-package.
 	import TeleportContent from './Teleport.svelte'
 	import type { TTeleportProps } from './types'
@@ -13,16 +12,18 @@
 
 	let target = $state.raw<Element | null>(null)
 
-	// Keep the declaration site's contexts and expose placement to the retained root.
-	const context = new Map(getAllContexts())
-	context.set(TELEPORT_PLACEMENT, () => props.disabled || target !== null)
+	const context = getAllContexts()
+	const placed = $derived(props.disabled || target !== null)
 
 	$effect.pre(() => {
 		const selector = props.disabled ? undefined : props.to
-
-		return watchTargetElement(document, selector, (element) => {
+		const watch = watchTargetElement(document, selector, (element) => {
 			target = element
 		})
+
+		target = watch.current
+
+		return watch.unsubscribe
 	})
 
 	// Первая отрисовка одна на сервере и в браузере
@@ -68,10 +69,10 @@
 		return () => takeFrom(host)
 	})
 
-	// Корень — в обёртку, один раз (заново — на смену `children`): тот же
-	// Teleport, выключенный с первой отрисовки, рисует содержимое на месте
+	// Depend only on placement here. Moving between two hosts keeps the mounted
+	// tree, while losing the destination releases all nested attachments.
 	$effect(() => {
-		if (phase !== 'wrapped') return
+		if (phase !== 'wrapped' || !placed) return
 
 		const content = mount(TeleportContent, {
 			target: wrapperNode(),
@@ -93,10 +94,8 @@
 </script>
 
 <!--
-	Портал, как `<teleport :to>` у Vue: содержимое — отдельный корень (`mount`)
-	в обёртке `display: contents`, а Teleport двигает саму обёртку — в цель, в
-	узел места или вон из документа, — и набранное в панели остаётся.
-	AGENTS.md (Svelte), «Teleport».
+	The wrapper moves between the target and the inline placeholder.
+	Without either destination the portal content is unmounted.
 -->
 {#if phase === 'placed'}
 	{@render props.children?.()}

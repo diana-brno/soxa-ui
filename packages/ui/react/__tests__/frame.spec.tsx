@@ -202,34 +202,52 @@ describe('Frame · телепорт', () => {
 		expect(bundles).toHaveLength(0)
 	})
 
-	/**
-	 * Содержимое живёт, пока жив Teleport: цель, пропавшая на лету, вынимает
-	 * панель из документа, а вернувшаяся получает тот же узел — как при смене
-	 * цели.
-	 */
-	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
-		const first = section('first')
-		const panel = (target: string) => (
-			<Frame target={target} visible>
-				<input className="so-test-field" />
-			</Frame>
-		)
+	it.each(['#missing', '[bad', '#123', '['])(
+		'remounts the panel after the missing or invalid target %s',
+		(missing) => {
+			const first = section('first')
+			const panel = (target: string) => (
+				<Frame target={target} visible>
+					<input className="so-test-field" />
+				</Frame>
+			)
 
-		const { render } = mount(panel('#first'))
-		const node = frame()
-		const input = field(node)
+			const { render } = mount(panel('#first'))
+			const node = frame()
+			const input = field(node)
 
-		render(panel(missing))
+			render(panel(missing))
 
-		expect(document.querySelector('.so-frame')).toBeNull()
-		expect(first.children).toHaveLength(0)
+			expect(document.querySelector('.so-frame')).toBeNull()
+			expect(first.children).toHaveLength(0)
 
-		render(panel('body > section#first'))
+			render(panel('body > section#first'))
 
-		expect(frame()).toBe(node)
-		expect(first.contains(node)).toBe(true)
-		expect(field(node)).toBe(input)
-		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+			expect(frame()).not.toBe(node)
+			expect(first.contains(frame())).toBe(true)
+			expect(field(frame())).not.toBe(input)
+			expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		},
+	)
+
+	it('reads the target at render and subscription without notifying on subscribe', () => {
+		section('layers')
+		const query = vi.spyOn(document, 'querySelector')
+
+		try {
+			const { render } = mount(<Frame target="section#layers" visible />)
+
+			expect(
+				query.mock.calls.filter(([selector]) => selector === 'section#layers'),
+			).toHaveLength(2)
+
+			query.mockClear()
+			render(<Frame target="section#other" contained visible />)
+
+			expect(query.mock.calls.some(([selector]) => selector === 'section#other')).toBe(false)
+		} finally {
+			query.mockRestore()
+		}
 	})
 
 	it('finds a sibling declared after the panel in the same render', async () => {
@@ -291,9 +309,10 @@ describe('Frame · телепорт', () => {
 			document.body.append(first)
 		})
 
-		expect(frame()).toBe(node)
+		const restored = frame()
+		expect(restored).not.toBe(node)
 		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
-		expect(plugin?.element).toBe(node)
+		expect(plugin?.element).toBe(restored)
 
 		render(panel('#second'))
 
@@ -305,8 +324,9 @@ describe('Frame · телепорт', () => {
 			document.body.append(second)
 		})
 
-		expect(second.contains(node)).toBe(true)
-		expect(plugin?.element).toBe(node)
+		expect(frame()).not.toBe(restored)
+		expect(second.contains(frame())).toBe(true)
+		expect(plugin?.element).toBe(frame())
 
 		await act(async () => {
 			second.remove()
@@ -318,6 +338,48 @@ describe('Frame · телепорт', () => {
 
 		expect(second.children).toHaveLength(0)
 		expect(plugin?.element).toBeNull()
+	})
+
+	it('disposes nested contained content when the outer target disappears', async () => {
+		const host = document.createElement('section')
+		host.id = 'outer'
+		document.body.append(host)
+
+		const bundles: TPluginBundle[] = []
+		const onBundleCreate = (value: unknown) => {
+			if (value instanceof TPluginBundle) bundles.push(value)
+		}
+
+		const tree = (contained: boolean) => (
+			<Frame visible target="#outer">
+				<Frame visible contained={contained} onBundleCreate={onBundleCreate}>
+					<Button />
+				</Frame>
+			</Frame>
+		)
+		const { render } = mount(tree(false))
+		render(tree(true))
+		await Promise.resolve()
+
+		const inner = bundles[0]?.get(TElementPlugin)
+		expect(inner?.element).toBe(host.querySelector('.so-frame .so-frame'))
+		expect(inner?.element?.isConnected).toBe(true)
+
+		await act(async () => {
+			host.remove()
+		})
+
+		expect(inner?.element).toBeNull()
+
+		await act(async () => {
+			document.body.append(host)
+		})
+
+		expect(bundles).toHaveLength(2)
+		expect(bundles[1]?.get(TElementPlugin)?.element).toBe(
+			host.querySelector('.so-frame .so-frame'),
+		)
+		expect(host.querySelectorAll('.so-frame')).toHaveLength(2)
 	})
 
 	it('stops waiting for an obsolete selector and while contained', async () => {

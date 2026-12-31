@@ -24,7 +24,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { Component, TemplateRef, ViewContainerRef, input, signal, viewChild } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { TFrame } from '@soxa-ui/core'
-import { TAnchorPlugin, TPluginBundle, ruRU } from '@soxa-ui/plugins'
+import { TAnchorPlugin, TElementPlugin, TPluginBundle, ruRU } from '@soxa-ui/plugins'
 import { LocaleProviderDirective, TButtonComponent, TFrameComponent } from '@soxa-ui/angular'
 import { TELEPORT_ANCHOR } from '../src/adapter/runtime/teleport'
 import { find, mountHost, nextFrame } from './mount'
@@ -96,10 +96,16 @@ class SiblingHost {}
 @Component({
 	standalone: true,
 	imports: [TFrameComponent],
-	template: `<div so-frame visible [target]="target()">Панель</div>`,
+	template:
+		'<div so-frame visible [target]="target()" (soBundleCreate)="created($event)">Панель</div>',
 })
 class TargetHost {
 	readonly target = signal('#first')
+	plugin: TElementPlugin | null = null
+
+	created(bundle: unknown): void {
+		if (bundle instanceof TPluginBundle) this.plugin = bundle.get(TElementPlugin) ?? null
+	}
 }
 
 @Component({
@@ -450,9 +456,15 @@ describe('Frame · телепорт', () => {
 
 		expectNoPanel(node)
 
+		await Promise.resolve()
+		const plugin = fixture.componentInstance.plugin
+		expect(plugin?.element).toBeNull()
+
 		const first = addTarget('first')
 		await Promise.resolve()
 		await fixture.whenStable()
+
+		expect(plugin?.element).toBe(node)
 
 		expect(frame()).toBe(node)
 		expect(node.parentElement).toBe(first)
@@ -471,6 +483,7 @@ describe('Frame · телепорт', () => {
 		await fixture.whenStable()
 
 		expectNoPanel(node)
+		expect(plugin?.element).toBeNull()
 		expect(node.parentElement).toBe(place)
 		expect(second.children).toHaveLength(0)
 		expect(anchors(place)).toHaveLength(0)
@@ -481,6 +494,7 @@ describe('Frame · телепорт', () => {
 
 		expect(frame()).toBe(node)
 		expect(node.parentElement).toBe(third)
+		expect(plugin?.element).toBe(node)
 		expect(anchors(place)).toHaveLength(1)
 
 		third.remove()

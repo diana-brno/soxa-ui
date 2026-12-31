@@ -24,6 +24,7 @@ import { createAttachmentKey } from 'svelte/attachments'
 import { TFrame } from '@soxa-ui/core'
 import { TAnchorPlugin, TElementPlugin, TPluginBundle, ruRU } from '@soxa-ui/plugins'
 import { Frame, type FrameProps } from '@soxa-ui/svelte'
+import NestedFrame from './NestedFrame.test.svelte'
 import FrameLocale from './FrameLocale.test.svelte'
 import { find, mount, nextFrame } from './mount'
 import { reactiveProps } from './reactive-props.svelte'
@@ -261,38 +262,36 @@ describe('Frame · телепорт', () => {
 		expect(bundles).toHaveLength(0)
 	})
 
-	/**
-	 * Содержимое живёт, пока жив Teleport: цель, пропавшая на лету, вынимает
-	 * панель из документа, а вернувшаяся получает тот же узел — как при смене
-	 * цели.
-	 */
-	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
-		const first = section('first')
-		const props = reactiveProps<FrameProps>({
-			target: '#first',
-			visible: true,
-			children: withField,
-		})
+	it.each(['#missing', '[bad', '#123', '['])(
+		'remounts the panel after the missing or invalid target %s',
+		(missing) => {
+			const first = section('first')
+			const props = reactiveProps<FrameProps>({
+				target: '#first',
+				visible: true,
+				children: withField,
+			})
 
-		mount(Frame, props)
+			mount(Frame, props)
 
-		const node = frame()
-		const input = field(node)
+			const node = frame()
+			const input = field(node)
 
-		props.target = missing
-		flushSync()
+			props.target = missing
+			flushSync()
 
-		expect(document.querySelector('.so-frame')).toBeNull()
-		expect(first.children).toHaveLength(0)
+			expect(document.querySelector('.so-frame')).toBeNull()
+			expect(first.children).toHaveLength(0)
 
-		props.target = 'body > section#first'
-		flushSync()
+			props.target = 'body > section#first'
+			flushSync()
 
-		expect(frame()).toBe(node)
-		expect(first.contains(node)).toBe(true)
-		expect(field(node)).toBe(input)
-		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
-	})
+			expect(frame()).not.toBe(node)
+			expect(first.contains(frame())).toBe(true)
+			expect(field(frame())).not.toBe(input)
+			expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		},
+	)
 
 	it('finds a sibling declared after the panel in the same render', async () => {
 		const { container } = mount(FrameLocale, {
@@ -348,9 +347,10 @@ describe('Frame · телепорт', () => {
 		await Promise.resolve()
 		flushSync()
 
-		expect(frame()).toBe(node)
+		const restored = frame()
+		expect(restored).not.toBe(node)
 		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
-		expect(plugin?.element).toBe(node)
+		expect(plugin?.element).toBe(restored)
 
 		props.target = '#second'
 		flushSync()
@@ -363,8 +363,9 @@ describe('Frame · телепорт', () => {
 		await Promise.resolve()
 		flushSync()
 
-		expect(second.contains(node)).toBe(true)
-		expect(plugin?.element).toBe(node)
+		expect(frame()).not.toBe(restored)
+		expect(second.contains(frame())).toBe(true)
+		expect(plugin?.element).toBe(frame())
 
 		second.remove()
 		await Promise.resolve()
@@ -376,6 +377,53 @@ describe('Frame · телепорт', () => {
 
 		expect(second.children).toHaveLength(0)
 		expect(plugin?.element).toBeNull()
+	})
+
+	it('disposes nested contained content when the outer target disappears', async () => {
+		const host = document.createElement('section')
+		host.id = 'outer'
+		document.body.append(host)
+
+		const { bundles, onBundleCreate } = bundleProbe()
+		const attached = new Set<Element>()
+		const attach = (node: Element) => {
+			attached.add(node)
+
+			return () => {
+				attached.delete(node)
+			}
+		}
+
+		const props = reactiveProps({ contained: false, onBundleCreate, attach })
+		mount(NestedFrame, props)
+		props.contained = true
+		flushSync()
+		await Promise.resolve()
+
+		const inner = bundles[0]?.get(TElementPlugin)
+		expect(inner?.element).toBe(host.querySelector('.so-frame .so-frame'))
+		expect(inner?.element?.isConnected).toBe(true)
+		expect(attached.size).toBe(1)
+
+		host.remove()
+		await Promise.resolve()
+		flushSync()
+		await Promise.resolve()
+
+		expect(inner?.element).toBeNull()
+		expect(attached.size).toBe(0)
+
+		document.body.append(host)
+		await Promise.resolve()
+		flushSync()
+		await Promise.resolve()
+
+		expect(bundles).toHaveLength(2)
+		expect(bundles[1]?.get(TElementPlugin)?.element).toBe(
+			host.querySelector('.so-frame .so-frame'),
+		)
+		expect(host.querySelectorAll('.so-frame')).toHaveLength(2)
+		expect(attached.size).toBe(1)
 	})
 
 	it('stops waiting for an obsolete selector and while contained', async () => {
