@@ -18,7 +18,7 @@
 import { describe, it, expect } from 'vitest'
 import { createSignal, type JSX } from 'solid-js'
 import { TFrame } from '@soxa-ui/core'
-import { TAnchorPlugin, TPluginBundle, ruRU } from '@soxa-ui/plugins'
+import { TAnchorPlugin, TElementPlugin, TPluginBundle, ruRU } from '@soxa-ui/plugins'
 import { Button, Frame, LocaleProvider } from '@soxa-ui/solid'
 import { find, mount, nextFrame } from './mount'
 
@@ -136,39 +136,189 @@ describe('Frame · телепорт', () => {
 		expect(bundles).toHaveLength(0)
 	})
 
-	/**
-	 * Содержимое живёт, пока жив Teleport: цель, пропавшая на лету, вынимает
-	 * панель из документа, а вернувшаяся получает тот же узел — как при смене
-	 * цели.
-	 */
-	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
-		const first = document.createElement('section')
+	it.each(['#missing', '[bad', '#123', '['])(
+		'remounts the panel after the missing or invalid target %s',
+		(missing) => {
+			const first = document.createElement('section')
 
+			first.id = 'first'
+			document.body.append(first)
+
+			const [target, setTarget] = createSignal('#first')
+
+			mount(() => (
+				<Frame target={target()} visible>
+					<input class="probe" />
+				</Frame>
+			))
+
+			const node = frame()
+			const field = find(node, '.probe', HTMLInputElement)
+
+			setTarget(missing)
+
+			expect(document.querySelector('.so-frame')).toBeNull()
+			expect(first.children).toHaveLength(0)
+
+			setTarget('body > section#first')
+
+			expect(frame()).not.toBe(node)
+			expect(first.contains(frame())).toBe(true)
+			expect(frame().querySelector('.probe')).not.toBe(field)
+			expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		},
+	)
+
+	it('finds a sibling declared after the panel in the same render', async () => {
+		const { container } = mount(() => (
+			<>
+				<Frame visible target="#sibling" />
+				<section id="sibling" />
+			</>
+		))
+		await Promise.resolve()
+
+		expect(container.querySelector('#sibling .so-frame')).toBe(frame())
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+	})
+
+	it('follows late insertion, replacement and removal without a render from the parent', async () => {
+		const bundles: TPluginBundle[] = []
+		const onBundleCreate = (value: unknown) => {
+			if (value instanceof TPluginBundle) bundles.push(value)
+		}
+		const [target, setTarget] = createSignal('#first')
+		const { destroy } = mount(() => (
+			<Frame visible target={target()} onBundleCreate={onBundleCreate} />
+		))
+		await Promise.resolve()
+
+		const plugin = bundles[0]?.get(TElementPlugin)
+		expect(plugin?.element).toBeNull()
+		expect(document.querySelector('.so-frame')).toBeNull()
+
+		const first = document.createElement('section')
 		first.id = 'first'
 		document.body.append(first)
-
-		const [target, setTarget] = createSignal('#first')
-
-		mount(() => (
-			<Frame target={target()} visible>
-				<input class="probe" />
-			</Frame>
-		))
+		await Promise.resolve()
 
 		const node = frame()
-		const field = find(node, '.probe', HTMLInputElement)
-
-		setTarget(missing)
-
-		expect(document.querySelector('.so-frame')).toBeNull()
-		expect(first.children).toHaveLength(0)
-
-		setTarget('body > section#first')
-
-		expect(frame()).toBe(node)
 		expect(first.contains(node)).toBe(true)
-		expect(node.querySelector('.probe')).toBe(field)
+		expect(plugin?.element).toBe(node)
+
+		const replacement = document.createElement('section')
+		replacement.id = 'first'
+		first.replaceWith(replacement)
+		await Promise.resolve()
+
+		expect(first.children).toHaveLength(0)
+		expect(replacement.contains(node)).toBe(true)
+		expect(plugin?.element).toBe(node)
+
+		replacement.remove()
+		await Promise.resolve()
+
+		expect(replacement.children).toHaveLength(0)
+		expect(plugin?.element).toBeNull()
+
+		document.body.append(first)
+		await Promise.resolve()
+
+		const restored = frame()
+		expect(restored).not.toBe(node)
 		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		expect(plugin?.element).toBe(restored)
+
+		setTarget('#second')
+
+		expect(plugin?.element).toBeNull()
+
+		const second = document.createElement('section')
+		second.id = 'second'
+		document.body.append(second)
+		await Promise.resolve()
+
+		expect(frame()).not.toBe(restored)
+		expect(second.contains(frame())).toBe(true)
+		expect(plugin?.element).toBe(frame())
+
+		second.remove()
+		await Promise.resolve()
+		destroy()
+		document.body.append(second)
+		await Promise.resolve()
+
+		expect(second.children).toHaveLength(0)
+		expect(plugin?.element).toBeNull()
+	})
+
+	it('disposes nested contained content when the outer target disappears', async () => {
+		const host = document.createElement('section')
+		host.id = 'outer'
+		document.body.append(host)
+
+		const bundles: TPluginBundle[] = []
+		const onBundleCreate = (value: unknown) => {
+			if (value instanceof TPluginBundle) bundles.push(value)
+		}
+
+		const [contained, setContained] = createSignal(false)
+		mount(() => (
+			<Frame visible target="#outer">
+				<Frame visible contained={contained()} onBundleCreate={onBundleCreate}>
+					<Button />
+				</Frame>
+			</Frame>
+		))
+		setContained(true)
+		await Promise.resolve()
+
+		const inner = bundles[0]?.get(TElementPlugin)
+		expect(inner?.element).toBe(host.querySelector('.so-frame .so-frame'))
+		expect(inner?.element?.isConnected).toBe(true)
+
+		host.remove()
+		await Promise.resolve()
+		await Promise.resolve()
+
+		expect(inner?.element).toBeNull()
+
+		document.body.append(host)
+		await Promise.resolve()
+		await Promise.resolve()
+
+		expect(bundles).toHaveLength(2)
+		expect(bundles[1]?.get(TElementPlugin)?.element).toBe(
+			host.querySelector('.so-frame .so-frame'),
+		)
+		expect(host.querySelectorAll('.so-frame')).toHaveLength(2)
+	})
+
+	it('stops waiting for an obsolete selector and while contained', async () => {
+		const [target, setTarget] = createSignal('#first')
+		const [contained, setContained] = createSignal(false)
+		const { container } = mount(() => (
+			<Frame visible target={target()} contained={contained()} />
+		))
+		setTarget('#second')
+
+		const first = document.createElement('section')
+		first.id = 'first'
+		document.body.append(first)
+		await Promise.resolve()
+
+		expect(first.children).toHaveLength(0)
+		expect(document.querySelector('.so-frame')).toBeNull()
+
+		setContained(true)
+
+		const second = document.createElement('section')
+		second.id = 'second'
+		document.body.append(second)
+		await Promise.resolve()
+
+		expect(second.children).toHaveLength(0)
+		expect(container.contains(frame())).toBe(true)
 	})
 
 	it('размонтирование убирает узел из цели', () => {

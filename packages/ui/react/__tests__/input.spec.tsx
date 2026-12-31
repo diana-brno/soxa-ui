@@ -217,6 +217,66 @@ describe('Input · значение', () => {
 		expect(write).toHaveBeenCalledTimes(1)
 	})
 
+	it('rejects a character without moving the caret or losing the next edit', async () => {
+		const ctrl = new TInput({ value: 'ac' })
+		const changed = vi.fn()
+		const view = mount(<Input ctrl={ctrl} onChangeValue={changed} />)
+		const input = field(view.root())
+
+		ctrl.events.on('change:value:before', (event) => {
+			if (event.value?.includes('x')) event.preventDefault()
+		})
+
+		await nextFrame()
+		act(() => input.focus())
+		input.setSelectionRange(1, 1)
+
+		function insert(data: string): void {
+			act(() => {
+				input.setRangeText(data, input.selectionStart ?? 0, input.selectionEnd ?? 0, 'end')
+				input.dispatchEvent(
+					new InputEvent('input', { bubbles: true, inputType: 'insertText', data }),
+				)
+			})
+		}
+
+		insert('x')
+
+		expect(input.value).toBe('ac')
+		expect(ctrl.value).toBe('ac')
+		expect([input.selectionStart, input.selectionEnd]).toEqual([1, 1])
+		expect(changed).not.toHaveBeenCalled()
+
+		insert('b')
+		view.render(<Input ctrl={ctrl} onChangeValue={changed} placeholder="Text" />)
+
+		expect(input.value).toBe('abc')
+		expect(ctrl.value).toBe('abc')
+		expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2])
+		expect(changed.mock.calls).toEqual([[{ oldValue: 'ac', newValue: 'abc' }]])
+	})
+
+	it('restores accepted text after a native form reset', async () => {
+		const ctrl = new TInput({ value: 'ac' })
+		const view = mount(
+			<form>
+				<Input ctrl={ctrl} />
+			</form>,
+		)
+		const form = find(view.container, 'form', HTMLFormElement)
+		const input = field(form)
+
+		await nextFrame()
+		type(input, 'abc')
+
+		act(() => form.reset())
+		await nextFrame()
+
+		expect(input.value).toBe('abc')
+		expect(ctrl.value).toBe('abc')
+		expect(input.defaultValue).toBe('ac')
+	})
+
 	it('ctrl.value из кода после ввода — в поле', async () => {
 		const ctrl = new TInput()
 		const input = field(mount(<Input ctrl={ctrl} />).root())

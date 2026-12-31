@@ -22,8 +22,9 @@ import { describe, it, expect } from 'vitest'
 import { createRawSnippet, flushSync } from 'svelte'
 import { createAttachmentKey } from 'svelte/attachments'
 import { TFrame } from '@soxa-ui/core'
-import { TAnchorPlugin, TPluginBundle, ruRU } from '@soxa-ui/plugins'
+import { TAnchorPlugin, TElementPlugin, TPluginBundle, ruRU } from '@soxa-ui/plugins'
 import { Frame, type FrameProps } from '@soxa-ui/svelte'
+import NestedFrame from './NestedFrame.test.svelte'
 import FrameLocale from './FrameLocale.test.svelte'
 import { find, mount, nextFrame } from './mount'
 import { reactiveProps } from './reactive-props.svelte'
@@ -261,37 +262,196 @@ describe('Frame · телепорт', () => {
 		expect(bundles).toHaveLength(0)
 	})
 
-	/**
-	 * Содержимое живёт, пока жив Teleport: цель, пропавшая на лету, вынимает
-	 * панель из документа, а вернувшаяся получает тот же узел — как при смене
-	 * цели.
-	 */
-	it.each(['#missing', '[bad', '#123', '['])('возврат панели после %s', (missing) => {
-		const first = section('first')
-		const props = reactiveProps<FrameProps>({
-			target: '#first',
-			visible: true,
-			children: withField,
-		})
+	it.each(['#missing', '[bad', '#123', '['])(
+		'remounts the panel after the missing or invalid target %s',
+		(missing) => {
+			const first = section('first')
+			const props = reactiveProps<FrameProps>({
+				target: '#first',
+				visible: true,
+				children: withField,
+			})
 
-		mount(Frame, props)
+			mount(Frame, props)
+
+			const node = frame()
+			const input = field(node)
+
+			props.target = missing
+			flushSync()
+
+			expect(document.querySelector('.so-frame')).toBeNull()
+			expect(first.children).toHaveLength(0)
+
+			props.target = 'body > section#first'
+			flushSync()
+
+			expect(frame()).not.toBe(node)
+			expect(first.contains(frame())).toBe(true)
+			expect(field(frame())).not.toBe(input)
+			expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		},
+	)
+
+	it('finds a sibling declared after the panel in the same render', async () => {
+		const { container } = mount(FrameLocale, {
+			locale: ruRU,
+			target: '#sibling',
+			sibling: true,
+		})
+		await Promise.resolve()
+		flushSync()
+
+		expect(container.querySelector('#sibling .so-frame')).toBe(frame())
+		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+	})
+
+	it('follows late insertion, replacement and removal without a render from the parent', async () => {
+		const { bundles, onBundleCreate } = bundleProbe()
+		const props = reactiveProps<FrameProps>({ visible: true, target: '#first', onBundleCreate })
+		const { destroy } = mount(Frame, props)
+		await Promise.resolve()
+
+		const plugin = bundles[0]?.get(TElementPlugin)
+		expect(plugin?.element).toBeNull()
+		expect(document.querySelector('.so-frame')).toBeNull()
+
+		const first = document.createElement('section')
+		first.id = 'first'
+		document.body.append(first)
+		await Promise.resolve()
+		flushSync()
 
 		const node = frame()
-		const input = field(node)
-
-		props.target = missing
-		flushSync()
-
-		expect(document.querySelector('.so-frame')).toBeNull()
-		expect(first.children).toHaveLength(0)
-
-		props.target = 'body > section#first'
-		flushSync()
-
-		expect(frame()).toBe(node)
 		expect(first.contains(node)).toBe(true)
-		expect(field(node)).toBe(input)
+		expect(plugin?.element).toBe(node)
+
+		const replacement = document.createElement('section')
+		replacement.id = 'first'
+		first.replaceWith(replacement)
+		await Promise.resolve()
+		flushSync()
+
+		expect(first.children).toHaveLength(0)
+		expect(replacement.contains(node)).toBe(true)
+		expect(plugin?.element).toBe(node)
+
+		replacement.remove()
+		await Promise.resolve()
+		flushSync()
+
+		expect(replacement.children).toHaveLength(0)
+		expect(plugin?.element).toBeNull()
+
+		document.body.append(first)
+		await Promise.resolve()
+		flushSync()
+
+		const restored = frame()
+		expect(restored).not.toBe(node)
 		expect(document.querySelectorAll('.so-frame')).toHaveLength(1)
+		expect(plugin?.element).toBe(restored)
+
+		props.target = '#second'
+		flushSync()
+
+		expect(plugin?.element).toBeNull()
+
+		const second = document.createElement('section')
+		second.id = 'second'
+		document.body.append(second)
+		await Promise.resolve()
+		flushSync()
+
+		expect(frame()).not.toBe(restored)
+		expect(second.contains(frame())).toBe(true)
+		expect(plugin?.element).toBe(frame())
+
+		second.remove()
+		await Promise.resolve()
+		flushSync()
+		destroy()
+		document.body.append(second)
+		await Promise.resolve()
+		flushSync()
+
+		expect(second.children).toHaveLength(0)
+		expect(plugin?.element).toBeNull()
+	})
+
+	it('disposes nested contained content when the outer target disappears', async () => {
+		const host = document.createElement('section')
+		host.id = 'outer'
+		document.body.append(host)
+
+		const { bundles, onBundleCreate } = bundleProbe()
+		const attached = new Set<Element>()
+		const attach = (node: Element) => {
+			attached.add(node)
+
+			return () => {
+				attached.delete(node)
+			}
+		}
+
+		const props = reactiveProps({ contained: false, onBundleCreate, attach })
+		mount(NestedFrame, props)
+		props.contained = true
+		flushSync()
+		await Promise.resolve()
+
+		const inner = bundles[0]?.get(TElementPlugin)
+		expect(inner?.element).toBe(host.querySelector('.so-frame .so-frame'))
+		expect(inner?.element?.isConnected).toBe(true)
+		expect(attached.size).toBe(1)
+
+		host.remove()
+		await Promise.resolve()
+		flushSync()
+		await Promise.resolve()
+
+		expect(inner?.element).toBeNull()
+		expect(attached.size).toBe(0)
+
+		document.body.append(host)
+		await Promise.resolve()
+		flushSync()
+		await Promise.resolve()
+
+		expect(bundles).toHaveLength(2)
+		expect(bundles[1]?.get(TElementPlugin)?.element).toBe(
+			host.querySelector('.so-frame .so-frame'),
+		)
+		expect(host.querySelectorAll('.so-frame')).toHaveLength(2)
+		expect(attached.size).toBe(1)
+	})
+
+	it('stops waiting for an obsolete selector and while contained', async () => {
+		const props = reactiveProps<FrameProps>({ visible: true, target: '#first' })
+		const { container } = mount(Frame, props)
+		props.target = '#second'
+		flushSync()
+
+		const first = document.createElement('section')
+		first.id = 'first'
+		document.body.append(first)
+		await Promise.resolve()
+		flushSync()
+
+		expect(first.children).toHaveLength(0)
+		expect(document.querySelector('.so-frame')).toBeNull()
+
+		props.contained = true
+		flushSync()
+
+		const second = document.createElement('section')
+		second.id = 'second'
+		document.body.append(second)
+		await Promise.resolve()
+		flushSync()
+
+		expect(second.children).toHaveLength(0)
+		expect(container.contains(frame())).toBe(true)
 	})
 
 	it('размонтирование убирает узел из цели', () => {

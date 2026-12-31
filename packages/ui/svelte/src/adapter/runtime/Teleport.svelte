@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getAllContexts, mount, unmount, untrack } from 'svelte'
-	import { resolveTargetElement } from '@soxa-ui/plugins'
+	import { watchTargetElement } from '@soxa-ui/plugins'
 	// Keep the self-import distinct from the component name emitted by svelte-package.
 	import TeleportContent from './Teleport.svelte'
 	import type { TTeleportProps } from './types'
@@ -10,8 +10,21 @@
 	/** Фаза только растёт: нет → на месте → в обёртке. */
 	type TPhase = 'none' | 'placed' | 'wrapped'
 
-	// Корень в обёртке получает контексты места: локаль и лифт — как у триггера
+	let target = $state.raw<Element | null>(null)
+
 	const context = getAllContexts()
+	const placed = $derived(props.disabled || target !== null)
+
+	$effect.pre(() => {
+		const selector = props.disabled ? undefined : props.to
+		const watch = watchTargetElement(document, selector, (element) => {
+			target = element
+		})
+
+		target = watch.current
+
+		return watch.unsubscribe
+	})
 
 	// Первая отрисовка одна на сервере и в браузере
 	let phase: TPhase = $state(untrack(() => props.disabled) ? 'placed' : 'none')
@@ -37,13 +50,9 @@
 	$effect.pre(() => {
 		if (phase === 'wrapped') return
 
-		const { to, disabled } = props
+		const { disabled } = props
 
-		if (
-			phase === 'placed'
-				? !disabled
-				: disabled || resolveTargetElement(document, to) !== null
-		) {
+		if (phase === 'placed' ? !disabled : disabled || target !== null) {
 			phase = 'wrapped'
 		}
 	})
@@ -52,19 +61,18 @@
 	$effect(() => {
 		if (phase !== 'wrapped' || props.disabled) return
 
-		const target = resolveTargetElement(document, props.to)
+		const host = target
+		if (!host) return
 
-		if (!target) return
+		host.appendChild(wrapperNode())
 
-		target.appendChild(wrapperNode())
-
-		return () => takeFrom(target)
+		return () => takeFrom(host)
 	})
 
-	// Корень — в обёртку, один раз (заново — на смену `children`): тот же
-	// Teleport, выключенный с первой отрисовки, рисует содержимое на месте
+	// Depend only on placement here. Moving between two hosts keeps the mounted
+	// tree, while losing the destination releases all nested attachments.
 	$effect(() => {
-		if (phase !== 'wrapped') return
+		if (phase !== 'wrapped' || !placed) return
 
 		const content = mount(TeleportContent, {
 			target: wrapperNode(),
@@ -86,10 +94,8 @@
 </script>
 
 <!--
-	Портал, как `<teleport :to>` у Vue: содержимое — отдельный корень (`mount`)
-	в обёртке `display: contents`, а Teleport двигает саму обёртку — в цель, в
-	узел места или вон из документа, — и набранное в панели остаётся.
-	AGENTS.md (Svelte), «Teleport».
+	The wrapper moves between the target and the inline placeholder.
+	Without either destination the portal content is unmounted.
 -->
 {#if phase === 'placed'}
 	{@render props.children?.()}

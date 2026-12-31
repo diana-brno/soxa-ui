@@ -4,14 +4,37 @@
  * двигается она, а не узлы React. AGENTS.md (React), «Teleport».
  */
 
-import { useInsertionEffect, useState, useSyncExternalStore } from 'react'
+import { useInsertionEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { resolveTargetElement } from '@soxa-ui/plugins'
+import { resolveTargetElement, watchTargetElement } from '@soxa-ui/plugins'
 
-const subscribe = () => () => {}
-const onClient = () => true
-const onServer = () => false
+// Only the server and the hydrating render use undefined. A missing client target is null.
+const serverTarget = () => undefined
+
+/** Read once per render snapshot. Subscription reconciles changes made during commit. */
+function targetStore(selector: string | undefined) {
+	let current: Element | null | undefined
+
+	return {
+		getSnapshot(): Element | null {
+			if (current === undefined) current = resolveTargetElement(document, selector)
+
+			return current
+		},
+
+		subscribe(notify: () => void): () => void {
+			const watch = watchTargetElement(document, selector, (target) => {
+				current = target
+				notify()
+			})
+
+			current = watch.current
+
+			return watch.unsubscribe
+		},
+	}
+}
 
 /** Стиль обёртки и узла места: своей коробки у них нет. */
 const CONTENTS: CSSProperties = { display: 'contents' }
@@ -95,10 +118,13 @@ class TTeleportWrapper {
 }
 
 export function Teleport({ to, disabled = false, children }: TTeleportProps): ReactNode {
-	const client = useSyncExternalStore(subscribe, onClient, onServer)
+	const selector = disabled ? undefined : to
+	const store = useMemo(() => targetStore(selector), [selector])
+	const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, serverTarget)
+	const client = snapshot !== undefined
+	const target = snapshot ?? null
 	const [wrapper] = useState(() => new TTeleportWrapper())
-	// С `disabled` цель не нужна: обёртку держит узел места
-	const target = client && !disabled ? resolveTargetElement(document, to) : null
+
 	const [stored, setPhase] = useState(() => advance('none', client, disabled, target))
 	const phase = advance(stored, client, disabled, target)
 
@@ -109,7 +135,7 @@ export function Teleport({ to, disabled = false, children }: TTeleportProps): Re
 	// Раньше, чем React привяжет ref узлов панели
 	useInsertionEffect(() => wrapper.enter(into), [wrapper, into])
 
-	if (phase === 'none') return null
+	if (phase === 'none' || (!disabled && !target)) return null
 
 	if (phase === 'placed') return children
 

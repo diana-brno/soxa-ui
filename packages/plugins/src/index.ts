@@ -9,5 +9,5 @@ export type { TMotionMode } from './motion'
 // приложение язык и словарь задаёт и знает о смене без посредника.
 export * from './locale'
 // Adapters resolve layer targets in their own document. TPoint is part of the anchor props.
-export { resolveTargetElement, toCssValue } from './utils'
+export { resolveTargetElement, toCssValue, watchTargetElement } from './utils'
 export type { TPoint } from './utils'

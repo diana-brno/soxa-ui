@@ -1,4 +1,4 @@
-export { resolveTargetElement } from './resolveTargetElement'
+export { resolveTargetElement, watchTargetElement } from './resolveTargetElement'
 export { toCssValue } from './toCssValue'
 export { isMeasurableElement } from './isMeasurableElement'
 export { isFocusableElement } from './isFocusableElement'

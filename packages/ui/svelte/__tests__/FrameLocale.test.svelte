@@ -11,6 +11,7 @@
 	type THarnessProps = {
 		locale: TLocale
 		target?: string
+		sibling?: boolean
 		contained?: boolean
 		onBundleCreate?: (bundle: unknown) => void
 	}
@@ -23,3 +24,6 @@
 		<Button onBundleCreate={props.onBundleCreate} />
 	</Frame>
 </LocaleProvider>
+{#if props.sibling}
+	<section id="sibling"></section>
+{/if}

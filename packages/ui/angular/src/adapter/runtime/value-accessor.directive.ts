@@ -39,7 +39,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	private _writes?: TFormWrite[]
 	private _pendingModel: unknown = NO_MODEL
 	private _onChange?: (value: unknown) => void
-	private _onTouched = () => {}
+	private _onTouched?: () => void
 	private _stop?: () => void
 
 	/** Pending form writes queued before `connect()` attaches the binding. */
@@ -90,6 +90,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 
 	registerOnTouched(fn: () => void): void {
 		this._onTouched = fn
+		this._listen()
 	}
 
 	/** Moving focus between elements inside the host does not finish the interaction. */
@@ -98,7 +99,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 
 		if (next instanceof Node && this._host.contains(next)) return
 
-		this._onTouched()
+		this._onTouched?.()
 	}
 
 	ngOnDestroy(): void {
@@ -141,7 +142,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	}
 
 	private _listen(): void {
-		if (!this._binding || this._stop) return
+		if (!this._binding || this._stop || (!this._onChange && !this._onTouched)) return
 
 		const emitter = new EventEmitter<unknown>()
 		const subscription = emitter.subscribe((value: unknown) => {

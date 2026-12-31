@@ -1,11 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import {
-	ChangeDetectionStrategy,
-	Component,
-	EventEmitter,
-	signal,
-	ɵgetDirectiveDef,
-} from '@angular/core'
+import { ChangeDetectionStrategy, Component, signal, ɵgetDirectiveDef } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { By } from '@angular/platform-browser'
 import {
@@ -23,6 +17,7 @@ import {
 	isFormInitializing,
 	ValueAccessorDirective,
 } from '../src/adapter/runtime/value-accessor.directive'
+import type { TOutputOf } from '../src/adapter/runtime/useAdapter'
 import { TTextareaSurface } from '../src/generated/textarea.metadata'
 import { setupTextarea } from '../src/components/textarea/setup.component'
 
@@ -38,13 +33,6 @@ class ReactiveHost {
 class ModelHost {
 	readonly value = signal<unknown>(null)
 }
-
-@Component({
-	selector: 'probe-value-accessor',
-	hostDirectives: [ValueAccessorDirective],
-	template: '<span></span>',
-})
-class ValueAccessorProbe {}
 
 @Component({
 	selector: 'probe-input-reactive',
@@ -528,6 +516,78 @@ class GroupHost {
 }
 
 describe('form lifecycle', () => {
+	it.each(['before', 'after'])(
+		'reports touched when registered %s connect without onChange',
+		(order) => {
+			const fixture = TestBed.createDirective(ValueAccessorDirective, { tagName: 'div' })
+			const accessor = fixture.directiveInstance
+			const inside = fixture.nativeElement.appendChild(document.createElement('input'))
+			const outside = document.createElement('button')
+			const onTouched = vi.fn()
+			const stop = vi.fn()
+
+			let outputOf: TOutputOf = () => undefined
+			const syncEvents = vi.fn((resolve: TOutputOf) => {
+				outputOf = resolve
+				return stop
+			})
+			const blur = (relatedTarget: Element) => {
+				outputOf('soActionBlur')?.emit(new FocusEvent('focusout', { relatedTarget }))
+			}
+
+			if (order === 'before') accessor.registerOnTouched(onTouched)
+
+			accessor.connect({
+				syncEvents,
+				syncInputs(inputs) {
+					if ('value' in inputs) outputOf('valueChange')?.emit(inputs.value)
+				},
+				resetInputs: vi.fn(),
+			})
+
+			if (order === 'after') {
+				expect(syncEvents).not.toHaveBeenCalled()
+				accessor.registerOnTouched(onTouched)
+			}
+
+			outputOf('valueChange')?.emit('before change')
+			blur(inside)
+			expect(onTouched).not.toHaveBeenCalled()
+
+			blur(outside)
+			expect(onTouched).toHaveBeenCalledTimes(1)
+
+			const onChange = vi.fn()
+			accessor.registerOnChange(onChange)
+			outputOf('valueChange')?.emit('first')
+			expect(onChange).toHaveBeenCalledExactlyOnceWith('first')
+
+			const latestTouched = vi.fn()
+			const latestChange = vi.fn()
+			accessor.registerOnTouched(latestTouched)
+			accessor.registerOnChange(latestChange)
+			accessor.writeValue('from form')
+
+			blur(outside)
+			outputOf('valueChange')?.emit('typed')
+
+			expect(syncEvents).toHaveBeenCalledTimes(1)
+			expect(onTouched).toHaveBeenCalledTimes(1)
+			expect(latestTouched).toHaveBeenCalledTimes(1)
+			expect(onChange).toHaveBeenCalledTimes(1)
+			expect(latestChange).toHaveBeenCalledExactlyOnceWith('typed')
+
+			fixture.destroy()
+			blur(outside)
+			outputOf('valueChange')?.emit('removed')
+
+			expect(stop).toHaveBeenCalledTimes(1)
+			expect(latestTouched).toHaveBeenCalledTimes(1)
+			expect(onChange).toHaveBeenCalledTimes(1)
+			expect(latestChange).toHaveBeenCalledTimes(1)
+		},
+	)
+
 	it('supports formControlName, updateOn blur, internal focus moves and non-nullable reset', async () => {
 		const fixture = TestBed.createComponent(GroupHost)
 		fixture.detectChanges()
@@ -1165,65 +1225,6 @@ describe('forms lifecycle boundaries', () => {
 		expect(fixture.componentInstance.form.value.name).toBe('initial')
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
 		expect(fixture.componentInstance.form.value.name).toBe('submitted')
-	})
-
-	it('listens to blur without onChange and cleans up after destroy', () => {
-		const fixture = TestBed.createComponent(ValueAccessorProbe)
-		fixture.detectChanges()
-		const accessor = fixture.debugElement
-			.query(By.directive(ValueAccessorDirective))
-			.injector.get(ValueAccessorDirective)
-		const host: HTMLElement = fixture.nativeElement
-		const inside = host.querySelector('span')
-		if (!inside) throw new Error('Missing host child')
-
-		const firstTouched = vi.fn()
-		const lastTouched = vi.fn()
-		const firstChange = vi.fn()
-		const lastChange = vi.fn()
-		let valueChange: EventEmitter<unknown> | undefined
-		let actionBlur: EventEmitter<unknown> | undefined
-		let subscriptions = 0
-		const stop = vi.fn()
-
-		accessor.registerOnTouched(firstTouched)
-		accessor.connect({
-			syncInputs() {},
-			resetInputs() {},
-			syncEvents(outputOf) {
-				subscriptions += 1
-				valueChange = outputOf('valueChange')
-				actionBlur = outputOf('soActionBlur')
-				return stop
-			},
-		})
-
-		if (!valueChange || !actionBlur) throw new Error('Missing form output')
-
-		actionBlur.emit(new FocusEvent('focusout', { relatedTarget: inside }))
-		expect(firstTouched).not.toHaveBeenCalled()
-		actionBlur.emit(new FocusEvent('focusout', { relatedTarget: document.body }))
-		expect(firstTouched).toHaveBeenCalledOnce()
-
-		accessor.registerOnTouched(lastTouched)
-		actionBlur.emit(new FocusEvent('focusout', { relatedTarget: document.body }))
-		expect(firstTouched).toHaveBeenCalledOnce()
-		expect(lastTouched).toHaveBeenCalledOnce()
-
-		accessor.registerOnChange(firstChange)
-		valueChange.emit('first')
-		accessor.registerOnChange(lastChange)
-		valueChange.emit('last')
-		expect(firstChange).toHaveBeenCalledExactlyOnceWith('first')
-		expect(lastChange).toHaveBeenCalledExactlyOnceWith('last')
-		expect(subscriptions).toBe(1)
-
-		fixture.destroy()
-		actionBlur.emit(new FocusEvent('focusout', { relatedTarget: document.body }))
-		valueChange.emit('after destroy')
-		expect(lastTouched).toHaveBeenCalledOnce()
-		expect(lastChange).toHaveBeenCalledExactlyOnceWith('last')
-		expect(stop).toHaveBeenCalledOnce()
 	})
 
 	it('applies initial disabled state and stops updates after removal', () => {
