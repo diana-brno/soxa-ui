@@ -141,7 +141,7 @@ export class ValueAccessorDirective implements ControlValueAccessor, OnDestroy {
 	}
 
 	private _listen(): void {
-		if (!this._binding || !this._onChange || this._stop) return
+		if (!this._binding || this._stop) return
 
 		const emitter = new EventEmitter<unknown>()
 		const subscription = emitter.subscribe((value: unknown) => {

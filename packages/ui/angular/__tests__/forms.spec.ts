@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from 'vitest'
-import { ChangeDetectionStrategy, Component, signal, ɵgetDirectiveDef } from '@angular/core'
+import {
+	ChangeDetectionStrategy,
+	Component,
+	EventEmitter,
+	signal,
+	ɵgetDirectiveDef,
+} from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { By } from '@angular/platform-browser'
 import {
@@ -32,6 +38,13 @@ class ReactiveHost {
 class ModelHost {
 	readonly value = signal<unknown>(null)
 }
+
+@Component({
+	selector: 'probe-value-accessor',
+	hostDirectives: [ValueAccessorDirective],
+	template: '<span></span>',
+})
+class ValueAccessorProbe {}
 
 @Component({
 	selector: 'probe-input-reactive',
@@ -1152,6 +1165,65 @@ describe('forms lifecycle boundaries', () => {
 		expect(fixture.componentInstance.form.value.name).toBe('initial')
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
 		expect(fixture.componentInstance.form.value.name).toBe('submitted')
+	})
+
+	it('listens to blur without onChange and cleans up after destroy', () => {
+		const fixture = TestBed.createComponent(ValueAccessorProbe)
+		fixture.detectChanges()
+		const accessor = fixture.debugElement
+			.query(By.directive(ValueAccessorDirective))
+			.injector.get(ValueAccessorDirective)
+		const host: HTMLElement = fixture.nativeElement
+		const inside = host.querySelector('span')
+		if (!inside) throw new Error('Missing host child')
+
+		const firstTouched = vi.fn()
+		const lastTouched = vi.fn()
+		const firstChange = vi.fn()
+		const lastChange = vi.fn()
+		let valueChange: EventEmitter<unknown> | undefined
+		let actionBlur: EventEmitter<unknown> | undefined
+		let subscriptions = 0
+		const stop = vi.fn()
+
+		accessor.registerOnTouched(firstTouched)
+		accessor.connect({
+			syncInputs() {},
+			resetInputs() {},
+			syncEvents(outputOf) {
+				subscriptions += 1
+				valueChange = outputOf('valueChange')
+				actionBlur = outputOf('soActionBlur')
+				return stop
+			},
+		})
+
+		if (!valueChange || !actionBlur) throw new Error('Missing form output')
+
+		actionBlur.emit(new FocusEvent('focusout', { relatedTarget: inside }))
+		expect(firstTouched).not.toHaveBeenCalled()
+		actionBlur.emit(new FocusEvent('focusout', { relatedTarget: document.body }))
+		expect(firstTouched).toHaveBeenCalledOnce()
+
+		accessor.registerOnTouched(lastTouched)
+		actionBlur.emit(new FocusEvent('focusout', { relatedTarget: document.body }))
+		expect(firstTouched).toHaveBeenCalledOnce()
+		expect(lastTouched).toHaveBeenCalledOnce()
+
+		accessor.registerOnChange(firstChange)
+		valueChange.emit('first')
+		accessor.registerOnChange(lastChange)
+		valueChange.emit('last')
+		expect(firstChange).toHaveBeenCalledExactlyOnceWith('first')
+		expect(lastChange).toHaveBeenCalledExactlyOnceWith('last')
+		expect(subscriptions).toBe(1)
+
+		fixture.destroy()
+		actionBlur.emit(new FocusEvent('focusout', { relatedTarget: document.body }))
+		valueChange.emit('after destroy')
+		expect(lastTouched).toHaveBeenCalledOnce()
+		expect(lastChange).toHaveBeenCalledExactlyOnceWith('last')
+		expect(stop).toHaveBeenCalledOnce()
 	})
 
 	it('applies initial disabled state and stops updates after removal', () => {
