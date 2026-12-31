@@ -99,19 +99,24 @@ export class TBindingState implements IUpdateListener {
 		this._scheduled = false
 		this._dirty = undefined
 
-		batch(() => {
-			dirty?.forEach((publish) => publish())
-			if (!notifications) return
+		try {
+			batch(() => {
+				dirty?.forEach((publish) => publish())
+				if (!notifications) return
 
-			// A callback may append another event or detach the binding.
-			this.begin()
-			try {
-				for (const deliver of notifications) deliver()
-			} finally {
-				this._notifications = undefined
-				this.end()
-			}
-		})
+				// A callback may append another event or detach the binding.
+				this.begin()
+				try {
+					for (const deliver of notifications) deliver()
+				} finally {
+					this._notifications = undefined
+					this.end()
+				}
+			})
+		} finally {
+			this._dirty = undefined
+			this._notifications = undefined
+		}
 	}
 
 	detach(): void {
