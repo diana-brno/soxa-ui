@@ -257,6 +257,30 @@ describe('Input · значение', () => {
 		expect(input.selectionEnd).toBe(3)
 	})
 
+	it('keeps the caret when Solid writes normalized text synchronously', async () => {
+		const ctrl = new TInput({ value: 'ac' })
+		const input = field(mount(() => <Input ctrl={ctrl} />).root())
+
+		ctrl.events.on('change:value:before', (event) => {
+			event.value = 'aBc'
+		})
+
+		await nextFrame()
+		input.focus()
+		input.setRangeText('b', 1, 1, 'end')
+
+		const write = vi.spyOn(input, 'value', 'set')
+
+		input.dispatchEvent(
+			new InputEvent('input', { bubbles: true, data: 'b', inputType: 'insertText' }),
+		)
+
+		expect(ctrl.value).toBe('aBc')
+		expect(input.value).toBe('aBc')
+		expect(write).toHaveBeenCalledTimes(1)
+		expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2])
+	})
+
 	it('ctrl.value из кода после ввода — в поле', async () => {
 		const ctrl = new TInput()
 		const input = field(mount(() => <Input ctrl={ctrl} />).root())

@@ -17,6 +17,7 @@ export class TInputBoolPlugin extends TBasePlugin<any, TInputBoolPluginEvents> {
 		super.install(ctx)
 
 		this._instance = ctx.getInstance<ICheckBox>()
+		this._listenTo(this._instance?.events, 'change:value', this._syncDefaultChecked)
 
 		const elementPlugin = ctx.get(TElementPlugin)
 
@@ -48,6 +49,8 @@ export class TInputBoolPlugin extends TBasePlugin<any, TInputBoolPluginEvents> {
 		if (!(input instanceof HTMLInputElement)) return
 
 		this._input = input
+		this._syncDefaultChecked()
+
 		input.addEventListener('click', this._onClick)
 		input.addEventListener('change', this._onChange)
 	}
@@ -88,6 +91,14 @@ export class TInputBoolPlugin extends TBasePlugin<any, TInputBoolPluginEvents> {
 
 		input.checked = instance.value === true
 		input.indeterminate = instance.indeterminate === true
+	}
+
+	/** A native reset copies defaultChecked to checked without notifying the model. */
+	private readonly _syncDefaultChecked = (): void => {
+		const input = this._input
+		const checked = this._instance?.value === true
+
+		if (input && input.defaultChecked !== checked) input.defaultChecked = checked
 	}
 
 	private _removeInputListener(): void {
